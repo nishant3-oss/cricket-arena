@@ -1,0 +1,6 @@
+{
+  "name": "Cricket Auction Arena",
+  "description": "Own the Team. Control the Auction. Claim the Trophy. A cricket franchise auction and management simulation game.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
