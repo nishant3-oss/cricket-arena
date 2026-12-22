@@ -73,8 +73,12 @@ function parseCookies(req: Request): Record<string, string> {
     const eqIdx = part.indexOf('=');
     if (eqIdx <= 0) continue;
     const key = part.slice(0, eqIdx).trim();
-    const val = decodeURIComponent(part.slice(eqIdx + 1).trim());
-    result[key] = val;
+    const rawVal = part.slice(eqIdx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
   }
   return result;
 }
@@ -113,7 +117,8 @@ function verifyMutationCsrf(req: Request, res: Response, next: NextFunction) {
   }
   const xrw = req.headers['x-requested-with'];
   const origin = req.headers.origin;
-  const host = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  const host = rawHost.split(',')[0]?.trim() || '';
 
   if (xrw === 'XMLHttpRequest') {
     next();
@@ -419,6 +424,8 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'Player profile not found.' });
       return;
     }
+    const refreshedToken = arenaStore.createSession(updated.id, 'player');
+    setSessionCookie(req, res, PLAYER_COOKIE, refreshedToken);
     res.json({ user: updated });
   });
 

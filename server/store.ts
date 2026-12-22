@@ -48,16 +48,49 @@ interface SessionRecord {
   expiresAt: number;
 }
 
+export interface SignedSessionPayload {
+  sid: string;
+  sub: string;
+  typ: 'player' | 'admin';
+  exp: number;
+  email: string;
+  name: string;
+  roleSlug?: AdminRoleSlug;
+  franchiseName?: string | null;
+  franchiseCity?: string | null;
+  preferredRegion?: string;
+  franchiseEmblem?: string;
+  onboardingCompleted?: boolean;
+  onboardingStep?: number;
+}
+
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const RESET_TTL_MS = 1000 * 60 * 20; // 20 minutes
+const REHYDRATED_PASSWORD_MARKER = '!rehydrated';
 
-// Ephemeral fallback signing key when SESSION_SECRET env var is unset
+// Ephemeral in-memory fallback signing key when no server-side secret env var is set
 const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
-    ? process.env.SESSION_SECRET.trim()
-    : EPHEMERAL_SIGNING_SECRET;
+  const sessionSecret = process.env.SESSION_SECRET?.trim();
+  if (sessionSecret && sessionSecret.length >= 16) {
+    return sessionSecret;
+  }
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (supabaseServiceKey && supabaseServiceKey.length >= 16) {
+    return crypto
+      .createHmac('sha256', supabaseServiceKey)
+      .update('caa-session-signing-v2')
+      .digest('hex');
+  }
+  const adminPasscode = process.env.ADMIN_PASSCODE?.trim();
+  if (adminPasscode && adminPasscode.length >= 8) {
+    return crypto
+      .createHmac('sha256', adminPasscode)
+      .update('caa-session-signing-v2')
+      .digest('hex');
+  }
+  return EPHEMERAL_SIGNING_SECRET;
 }
 
 export function hashPassword(plain: string): string {
@@ -96,7 +129,53 @@ export function signSessionToken(sessionId: string): string {
   return `${sessionId}.${sig}`;
 }
 
+export function signSessionPayload(payload: SignedSessionPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signedPart = `v2.${encoded}`;
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(signedPart)
+    .digest('hex');
+  return `${signedPart}.${sig}`;
+}
+
+export function verifySessionPayload(rawCookieValue: string): SignedSessionPayload | null {
+  if (!rawCookieValue.startsWith('v2.')) return null;
+  const parts = rawCookieValue.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const signedPart = `v2.${encoded}`;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(signedPart)
+    .digest('hex');
+  if (!safeCompareSecret(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<SignedSessionPayload>;
+    if (
+      typeof parsed.sid !== 'string' ||
+      !parsed.sid ||
+      typeof parsed.sub !== 'string' ||
+      !parsed.sub ||
+      (parsed.typ !== 'player' && parsed.typ !== 'admin') ||
+      typeof parsed.exp !== 'number' ||
+      !Number.isFinite(parsed.exp) ||
+      parsed.exp <= Date.now() ||
+      typeof parsed.email !== 'string' ||
+      !parsed.email ||
+      typeof parsed.name !== 'string'
+    ) {
+      return null;
+    }
+    return parsed as SignedSessionPayload;
+  } catch {
+    return null;
+  }
+}
+
 export function verifySignedToken(rawCookieValue: string): string | null {
+  if (rawCookieValue.startsWith('v2.')) return null;
   const dotIdx = rawCookieValue.lastIndexOf('.');
   if (dotIdx <= 0) return null;
   const sessionId = rawCookieValue.slice(0, dotIdx);
@@ -224,6 +303,7 @@ class ArenaDataStore {
   private players = new Map<string, StoredPlayerRecord>();
   private admins = new Map<string, StoredAdminRecord>();
   private sessions = new Map<string, SessionRecord>();
+  private revokedSessionIds = new Map<string, number>();
   private resetTickets = new Map<string, PasswordResetTicket>();
   private settings = new Map<string, SystemSetting>();
   private auditLogs: AuditLogEntry[] = [];
@@ -722,21 +802,156 @@ class ArenaDataStore {
   }
 
   // ---- Sessions ----
+  private pruneRevokedSessions() {
+    if (this.revokedSessionIds.size < 500) return;
+    const now = Date.now();
+    for (const [sid, exp] of this.revokedSessionIds.entries()) {
+      if (exp <= now) {
+        this.revokedSessionIds.delete(sid);
+      }
+    }
+  }
+
+  private isSessionRevoked(sessionId: string): boolean {
+    const exp = this.revokedSessionIds.get(sessionId);
+    if (exp === undefined) return false;
+    if (exp <= Date.now()) {
+      this.revokedSessionIds.delete(sessionId);
+      return false;
+    }
+    return true;
+  }
+
   createSession(subjectId: string, subjectType: 'player' | 'admin'): string {
     const sessionId = crypto.randomUUID();
+    const expiresAt = Date.now() + SESSION_TTL_MS;
     this.sessions.set(sessionId, {
       sessionId,
       subjectId,
       subjectType,
-      expiresAt: Date.now() + SESSION_TTL_MS,
+      expiresAt,
     });
+
+    if (subjectType === 'player') {
+      const player = this.players.get(subjectId);
+      if (player) {
+        return signSessionPayload({
+          sid: sessionId,
+          sub: player.id,
+          typ: 'player',
+          exp: expiresAt,
+          email: player.email,
+          name: player.displayName,
+          franchiseName: player.franchiseName,
+          franchiseCity: player.franchiseCity,
+          preferredRegion: player.preferredRegion,
+          franchiseEmblem: player.franchiseEmblem,
+          onboardingCompleted: player.onboardingCompleted,
+          onboardingStep: player.onboardingStep,
+        });
+      }
+    } else {
+      const admin = this.admins.get(subjectId);
+      if (admin) {
+        return signSessionPayload({
+          sid: sessionId,
+          sub: admin.id,
+          typ: 'admin',
+          exp: expiresAt,
+          email: admin.email,
+          name: admin.fullName,
+          roleSlug: admin.roleSlug,
+        });
+      }
+    }
+
     return signSessionToken(sessionId);
   }
 
   resolveSession(rawToken: string | undefined, expectedType: 'player' | 'admin'): string | null {
     if (!rawToken) return null;
+
+    const payload = verifySessionPayload(rawToken);
+    if (payload) {
+      if (payload.typ !== expectedType) return null;
+      if (this.isSessionRevoked(payload.sid)) return null;
+
+      if (expectedType === 'player') {
+        if (!this.players.has(payload.sub)) {
+          const starterRepSetting = this.settings.get('game.starter_reputation')?.value;
+          const starterRep = typeof starterRepSetting === 'number' ? starterRepSetting : 100;
+          const now = new Date().toISOString();
+          this.players.set(payload.sub, {
+            id: payload.sub,
+            email: payload.email.trim().toLowerCase(),
+            displayName: payload.name.trim() || 'Franchise Owner',
+            franchiseName: payload.franchiseName ?? null,
+            franchiseCity: payload.franchiseCity ?? null,
+            preferredRegion: payload.preferredRegion || 'Global',
+            bio: '',
+            careerLevel: 1,
+            careerXp: 0,
+            reputationPoints: starterRep,
+            accountStatus: 'active',
+            notificationsEnabled: true,
+            onboardingCompleted: Boolean(payload.onboardingCompleted),
+            onboardingStep:
+              typeof payload.onboardingStep === 'number' && Number.isFinite(payload.onboardingStep)
+                ? Math.max(1, Math.min(5, Math.round(payload.onboardingStep)))
+                : 1,
+            savedCareerAuctionId: null,
+            franchiseEmblem: payload.franchiseEmblem || 'crown',
+            franchiseTagline: '',
+            passwordHash: REHYDRATED_PASSWORD_MARKER,
+            createdAt: now,
+            updatedAt: now,
+            lastLoginAt: now,
+          });
+        }
+        if (!this.sessions.has(payload.sid)) {
+          this.sessions.set(payload.sid, {
+            sessionId: payload.sid,
+            subjectId: payload.sub,
+            subjectType: 'player',
+            expiresAt: payload.exp,
+          });
+        }
+        return payload.sub;
+      }
+
+      // Admin session verification and cold-start rehydration
+      const existingAdmin = this.admins.get(payload.sub);
+      if (existingAdmin) {
+        if (!existingAdmin.isActive) return null;
+      } else {
+        const role = payload.roleSlug ? this.getRoleBySlug(payload.roleSlug) : undefined;
+        if (!role) return null;
+        const now = new Date().toISOString();
+        this.admins.set(payload.sub, {
+          id: payload.sub,
+          email: payload.email.trim().toLowerCase(),
+          fullName: payload.name.trim() || 'Administrator',
+          roleSlug: role.slug,
+          passwordHash: REHYDRATED_PASSWORD_MARKER,
+          isActive: true,
+          createdAt: now,
+          lastLoginAt: now,
+        });
+      }
+      if (!this.sessions.has(payload.sid)) {
+        this.sessions.set(payload.sid, {
+          sessionId: payload.sid,
+          subjectId: payload.sub,
+          subjectType: 'admin',
+          expiresAt: payload.exp,
+        });
+      }
+      return payload.sub;
+    }
+
+    // Legacy v1 token fallback
     const sessionId = verifySignedToken(rawToken);
-    if (!sessionId) return null;
+    if (!sessionId || this.isSessionRevoked(sessionId)) return null;
     const record = this.sessions.get(sessionId);
     if (!record || record.subjectType !== expectedType) return null;
     if (record.expiresAt < Date.now()) {
@@ -748,9 +963,18 @@ class ArenaDataStore {
 
   revokeSession(rawToken: string | undefined) {
     if (!rawToken) return;
+    this.pruneRevokedSessions();
+    const payload = verifySessionPayload(rawToken);
+    if (payload) {
+      this.sessions.delete(payload.sid);
+      this.revokedSessionIds.set(payload.sid, payload.exp);
+      return;
+    }
     const sessionId = verifySignedToken(rawToken);
     if (sessionId) {
+      const existing = this.sessions.get(sessionId);
       this.sessions.delete(sessionId);
+      this.revokedSessionIds.set(sessionId, existing?.expiresAt ?? Date.now() + SESSION_TTL_MS);
     }
   }
 
