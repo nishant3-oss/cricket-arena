@@ -172,6 +172,7 @@ export class AuctionEngineManager {
         this.isTicking = false;
       }
     }, 500);
+    this.tickHandle.unref?.();
   }
 
   private addEvent(room: InternalAuctionRoom, type: AuctionEventRecord['type'], message: string) {

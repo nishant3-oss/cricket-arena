@@ -35,7 +35,9 @@ import type {
   RoleRatingWeights,
 } from '../src/types/domain.ts';
 
-const UPLOAD_ROOT = path.resolve('uploads', 'player-photos');
+const UPLOAD_ROOT = process.env.VERCEL
+  ? path.join('/tmp', 'uploads', 'player-photos')
+  : path.resolve('uploads', 'player-photos');
 
 export interface PlayerInputPayload {
   fullName: string;

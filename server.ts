@@ -222,7 +222,7 @@ function createAuthRateLimiter(routeKey: string, maxRequests = 12, windowMs = 60
   };
 }
 
-async function startServer() {
+export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
   // Allow up to 3.5MB specifically for base64 player photograph upload endpoint
@@ -4119,6 +4119,28 @@ async function startServer() {
     },
   );
 
+  return app;
+}
+
+export function attachErrorHandler(app: express.Express) {
+  // --------------------------------------------------------------------------
+  // GLOBAL SANITIZED ERROR HANDLER
+  // --------------------------------------------------------------------------
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof SyntaxError) {
+      res.status(400).json({ error: 'Malformed JSON request payload.' });
+      return;
+    }
+    console.error('Unhandled API/Server error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'An unexpected server error occurred.' });
+    }
+  });
+}
+
+async function startServer() {
+  const app = createApiApp();
+
   // --------------------------------------------------------------------------
   // VITE DEV MIDDLEWARE / PRODUCTION STATIC HANDLER
   // --------------------------------------------------------------------------
@@ -4138,19 +4160,7 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  // --------------------------------------------------------------------------
-  // GLOBAL SANITIZED ERROR HANDLER & SERVER BOOTSTRAP
-  // --------------------------------------------------------------------------
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof SyntaxError) {
-      res.status(400).json({ error: 'Malformed JSON request payload.' });
-      return;
-    }
-    console.error('Unhandled API/Server error:', err);
-    if (!res.headersSent) {
-      res.status(500).json({ error: 'An unexpected server error occurred.' });
-    }
-  });
+  attachErrorHandler(app);
 
   const httpServer = http.createServer(app);
   const auctionWss = attachAuctionWebSocketServer(httpServer);
@@ -4188,4 +4198,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL && !process.env.SKIP_SERVER_LISTEN) {
+  startServer();
+}
