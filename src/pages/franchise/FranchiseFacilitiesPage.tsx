@@ -84,9 +84,9 @@ export function FranchiseFacilitiesPage() {
         <FranchiseHqHeader
           rightMeta={
             purse && (
-              <div className="bg-[#081529]/90 border border-[#243B61] px-4 py-2 text-right">
+              <div className="bg-[#081529]/90 border border-[#243B61] rounded-md px-3 sm:px-4 py-1.5 sm:py-2 text-right">
                 <p className="text-[9px] uppercase text-slate-400">Available Purse</p>
-                <p className="font-mono text-base font-bold text-[#D4AF37] tabular-nums">
+                <p className="font-mono text-sm sm:text-base font-bold text-[#D4AF37] tabular-nums">
                   {formatAuctionMoney(purse.remainingPurse, purse.currency)}
                 </p>
               </div>
@@ -105,45 +105,45 @@ export function FranchiseFacilitiesPage() {
             <LoadingStateBlock label="Loading franchise infrastructure..." />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto hud-scroll grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pr-1 content-start">
+          <div className="flex-1 min-h-0 overflow-y-auto hud-scroll grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 pr-1 content-start">
             {facilities.map((fac) => {
               const maxed = fac.level >= fac.maxLevel;
               const isBusy = upgradingKey === fac.key;
               const canAfford = purse ? purse.remainingPurse >= fac.upgradeCost : true;
               return (
-                <EditorialCard key={fac.key} className="p-4 flex flex-col justify-between gap-3">
+                <EditorialCard key={fac.key} className="rounded-lg p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3">
                   <div>
-                    <div className="flex items-start justify-between gap-2 border-b border-[#E2DDD3] pb-2.5">
+                    <div className="flex items-start justify-between gap-2 border-b border-[#E2DDD3] pb-2">
                       <div>
                         <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                           {fac.department}
                         </p>
-                        <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">{fac.name}</h3>
+                        <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">{fac.name}</h3>
                       </div>
-                      <span className="bg-[#0B1B33] text-[#D4AF37] font-mono text-xs font-bold px-2.5 py-1 shrink-0 tabular-nums">
+                      <span className="rounded bg-[#0B1B33] text-[#D4AF37] font-mono text-xs font-bold px-2.5 py-1 shrink-0 tabular-nums">
                         Lv.{fac.level}/{fac.maxLevel}
                       </span>
                     </div>
 
                     {/* Level Blocks */}
-                    <div className="mt-2.5 grid grid-cols-5 gap-1">
+                    <div className="mt-2 grid grid-cols-5 gap-1">
                       {Array.from({ length: fac.maxLevel }).map((_, idx) => (
                         <div
                           key={idx}
-                          className={`h-1.5 ${idx < fac.level ? 'bg-[#D4AF37]' : 'bg-[#E2DDD3]'}`}
+                          className={`h-1.5 rounded-sm ${idx < fac.level ? 'bg-[#D4AF37]' : 'bg-[#E2DDD3]'}`}
                         />
                       ))}
                     </div>
 
-                    <div className="mt-3 space-y-2 text-xs">
-                      <div className="p-2.5 bg-[#F8F6F0] border border-[#E2DDD3]">
+                    <div className="mt-2.5 space-y-1.5 sm:space-y-2 text-xs">
+                      <div className="p-2 sm:p-2.5 rounded-md bg-[#F8F6F0] border border-[#E2DDD3]">
                         <p className="text-[10px] uppercase font-display-sans font-bold text-[#475569]">
                           Active Bonus
                         </p>
                         <p className="text-[#0B1B33] font-medium mt-0.5">{fac.effectSummary}</p>
                       </div>
                       {fac.nextLevelEffectSummary && (
-                        <div className="p-2.5 bg-[#1E40AF]/5 border border-[#1E40AF]/25">
+                        <div className="p-2 sm:p-2.5 rounded-md bg-[#1E40AF]/5 border border-[#1E40AF]/25">
                           <p className="text-[10px] uppercase font-display-sans font-bold text-[#1E40AF]">
                             Next Level Preview (Lv.{fac.level + 1})
                           </p>
@@ -170,7 +170,7 @@ export function FranchiseFacilitiesPage() {
                         type="button"
                         disabled={isBusy || !canAfford}
                         onClick={() => void handleUpgrade(fac.key)}
-                        className="inline-flex items-center gap-1.5 bg-[#0B1B33] hover:bg-[#1E40AF] disabled:opacity-45 text-white font-display-sans font-bold text-xs px-3 py-2 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 bg-[#0B1B33] hover:bg-[#1E40AF] disabled:opacity-45 text-white font-display-sans font-bold text-xs px-3 py-2 min-h-[38px] rounded-md cursor-pointer"
                       >
                         <ArrowUpCircle className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
                         <span>
@@ -186,7 +186,7 @@ export function FranchiseFacilitiesPage() {
             })}
 
             {facilities.length === 0 && (
-              <EditorialCard className="p-6 text-center col-span-full">
+              <EditorialCard className="rounded-lg p-6 text-center col-span-full">
                 <Wrench className="w-7 h-7 text-[#1E40AF] mx-auto mb-2" />
                 <p className="font-editorial text-lg font-bold text-[#0B1B33]">No Facilities Configured</p>
               </EditorialCard>

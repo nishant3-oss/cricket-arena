@@ -41,6 +41,7 @@ import type {
 } from '../src/types/domain.ts';
 import { aiPersonalityService } from './ai/aiPersonalityService.ts';
 import { auctionEngine } from './auctionEngine.ts';
+import { registerCareerSummaryProvider } from './gameHubStore.ts';
 import {
   applyDeltasToPlayerProfile,
   createInitialPlayerLifecycleState,
@@ -785,12 +786,19 @@ class CareerStoreManager {
       bowlingApproach?: BowlingApproach;
     },
   ): CareerSaveRecord {
-    const requestedLeague = input.leagueCode || 'AUS';
+    const requestedLeague = input.leagueCode || 'BBL';
     const unlockRule = this.adminConfig.leagueUnlockRules.find((r) => r.leagueCode === requestedLeague);
-    const isStarter = !unlockRule || unlockRule.conditionType === 'starter' || requestedLeague === 'AUS';
-    const hasLevelUnlock = unlockRule?.conditionType === 'career_level' && user.careerLevel >= unlockRule.targetValue;
+    const isStarter =
+      !unlockRule ||
+      unlockRule.conditionType === 'starter' ||
+      ['AUS', 'BBL', 'IPL', 'WPL', 'PSL', 'SA20', 'CPL', 'THE_HUNDRED', 'MLC'].includes(requestedLeague);
+    const hasLevelUnlock = unlockRule?.conditionType === 'career_level' && user.careerLevel >= ruleTarget(unlockRule);
     if (!isStarter && !hasLevelUnlock) {
       throw new Error('STARTING_LEAGUE_LOCKED');
+    }
+
+    function ruleTarget(rule: { targetValue: number }) {
+      return rule.targetValue;
     }
 
     const leaguePreset = this.getLeaguePreset(requestedLeague);
@@ -2387,3 +2395,14 @@ class CareerStoreManager {
 }
 
 export const careerStore = new CareerStoreManager();
+
+registerCareerSummaryProvider((user) => {
+  const slots = careerStore.listCareersForUser(user.id);
+  const active = slots.find((s) => s.status === 'active') ?? slots[0] ?? null;
+  const trophiesCount = slots.reduce((sum, s) => sum + (s.totalChampionships || 0), 0);
+  return {
+    activeCareerSave: active,
+    careerSavesCount: slots.length,
+    trophiesCount,
+  };
+});

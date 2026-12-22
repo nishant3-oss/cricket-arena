@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Bell,
   CalendarClock,
   LayoutGrid,
   Plus,
   Save,
   Send,
+  Trash2,
 } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout.tsx';
 import {
@@ -20,17 +23,47 @@ import type {
   GameEventRecord,
   GameEventType,
   GameHomeConfig,
+  LobbyModeId,
 } from '../../types/domain.ts';
+
+interface AdminAvailablePlayerOption {
+  id: string;
+  fullName: string;
+  nationality: string;
+  primaryRole: string;
+  overallRating: number;
+  tier: string;
+}
 
 interface AdminGameHubPayload {
   homeConfig: GameHomeConfig;
   events: GameEventRecord[];
   challenges: ChallengeDefinition[];
+  availablePlayers?: AdminAvailablePlayerOption[];
 }
+
+const LOBBY_MODE_OPTIONS: Array<{ id: LobbyModeId; label: string }> = [
+  { id: 'career', label: 'Career Mode' },
+  { id: 'auction', label: 'Auction Arena' },
+  { id: 'tournament', label: 'Tournament Mode' },
+  { id: 'multiplayer', label: 'Multiplayer' },
+  { id: 'challenge', label: 'Challenge Mode' },
+  { id: 'custom', label: 'Custom Game' },
+  { id: 'franchise', label: 'My Franchise' },
+  { id: 'records', label: 'Records & Stats' },
+];
+
+const BACKDROP_PRESETS: Array<{ label: string; url: string }> = [
+  { label: 'Twilight Cricket Stadium', url: '/src/assets/images/hero_stadium_twilight_1797259581759.jpg' },
+  { label: 'Championship Floodlights', url: '/src/assets/images/mode_tournament_stadium_1797409192916.jpg' },
+  { label: 'Auction Hall Spotlight', url: '/src/assets/images/quickplay_solo_arena_1797259581511.jpg' },
+  { label: 'Executive Franchise Boardroom', url: '/src/assets/images/hq_boardroom_warroom_1797259582025.jpg' },
+];
 
 export function AdminGameHubPage() {
   const [data, setData] = useState<AdminGameHubPayload | null>(null);
   const [configDraft, setConfigDraft] = useState<GameHomeConfig | null>(null);
+  const [selectedAddPlayerId, setSelectedAddPlayerId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
@@ -51,7 +84,15 @@ export function AdminGameHubPage() {
     try {
       const res = await apiRequest<AdminGameHubPayload>('/api/admin/game-hub');
       setData(res);
-      setConfigDraft(res.homeConfig);
+      setConfigDraft({
+        ...res.homeConfig,
+        featuredPlayerIds: res.homeConfig.featuredPlayerIds ?? [],
+        visibleLobbyModes:
+          res.homeConfig.visibleLobbyModes ?? LOBBY_MODE_OPTIONS.map((m) => m.id),
+        heroBackdropUrl:
+          res.homeConfig.heroBackdropUrl ??
+          '/src/assets/images/hero_stadium_twilight_1797259581759.jpg',
+      });
     } catch (err) {
       setNotice({
         type: 'error',
@@ -158,6 +199,43 @@ export function AdminGameHubPage() {
     }
   };
 
+  const toggleLobbyMode = (modeId: LobbyModeId) => {
+    if (!configDraft) return;
+    const current = configDraft.visibleLobbyModes ?? LOBBY_MODE_OPTIONS.map((m) => m.id);
+    const exists = current.includes(modeId);
+    if (exists && current.length <= 1) return; // keep at least one visible mode
+    const next = exists ? current.filter((m) => m !== modeId) : [...current, modeId];
+    setConfigDraft({ ...configDraft, visibleLobbyModes: next });
+  };
+
+  const addFeaturedPlayer = () => {
+    if (!configDraft || !selectedAddPlayerId) return;
+    const current = configDraft.featuredPlayerIds ?? [];
+    if (current.includes(selectedAddPlayerId) || current.length >= 6) return;
+    setConfigDraft({ ...configDraft, featuredPlayerIds: [...current, selectedAddPlayerId] });
+    setSelectedAddPlayerId('');
+  };
+
+  const moveFeaturedPlayer = (index: number, delta: -1 | 1) => {
+    if (!configDraft) return;
+    const current = [...(configDraft.featuredPlayerIds ?? [])];
+    const target = index + delta;
+    if (target < 0 || target >= current.length) return;
+    const [moved] = current.splice(index, 1);
+    current.splice(target, 0, moved);
+    setConfigDraft({ ...configDraft, featuredPlayerIds: current });
+  };
+
+  const removeFeaturedPlayer = (id: string) => {
+    if (!configDraft) return;
+    setConfigDraft({
+      ...configDraft,
+      featuredPlayerIds: (configDraft.featuredPlayerIds ?? []).filter((pid) => pid !== id),
+    });
+  };
+
+  const availableOptions = data?.availablePlayers ?? [];
+
   return (
     <AdminLayout sectionTitle="Game Hub & Events Configuration" breadcrumb="Game Management / Game Hub Config">
       <div className="space-y-6">
@@ -172,7 +250,7 @@ export function AdminGameHubPage() {
               <div className="flex items-center gap-2 border-b border-[#1F3352] pb-3 mb-5">
                 <LayoutGrid className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
                 <h2 className="font-editorial text-xl font-bold text-white">
-                  Main Game Hub Hero &amp; Promotions
+                  Main Lobby Hero, Featured Players &amp; Mode Visibility
                 </h2>
               </div>
 
@@ -225,6 +303,20 @@ export function AdminGameHubPage() {
                   </div>
                 </div>
                 <div>
+                  <label className="block text-slate-300 mb-1">Promotional Artwork Backdrop</label>
+                  <select
+                    value={configDraft.heroBackdropUrl || BACKDROP_PRESETS[0].url}
+                    onChange={(e) => setConfigDraft({ ...configDraft, heroBackdropUrl: e.target.value })}
+                    className="w-full bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white"
+                  >
+                    {BACKDROP_PRESETS.map((p) => (
+                      <option key={p.url} value={p.url}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <label className="block text-slate-300 mb-1">Promotional Banner Text</label>
                   <textarea
                     rows={2}
@@ -256,6 +348,112 @@ export function AdminGameHubPage() {
                       className="w-full bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white"
                     />
                   </div>
+                </div>
+
+                {/* Lobby Mode Visibility */}
+                <div className="pt-2 border-t border-[#1F3352]">
+                  <p className="block text-slate-300 font-semibold mb-2">
+                    Visible Lobby Game Modes
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {LOBBY_MODE_OPTIONS.map((mode) => {
+                      const checked = (configDraft.visibleLobbyModes ?? []).includes(mode.id);
+                      return (
+                        <label
+                          key={mode.id}
+                          className={`flex items-center gap-2 px-2.5 py-2 border cursor-pointer ${
+                            checked
+                              ? 'bg-[#0E2240] border-[#D4AF37]/60 text-white'
+                              : 'bg-[#081529] border-[#1F3352] text-slate-400'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleLobbyMode(mode.id)}
+                            className="accent-[#D4AF37]"
+                          />
+                          <span className="truncate">{mode.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Featured Player Ordering */}
+                <div className="pt-2 border-t border-[#1F3352] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-slate-300 font-semibold">
+                      Featured Player Showcase Order (Up to 6; auto-fills remaining slots)
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <select
+                      value={selectedAddPlayerId}
+                      onChange={(e) => setSelectedAddPlayerId(e.target.value)}
+                      className="flex-1 bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white"
+                    >
+                      <option value="">Select published player to feature...</option>
+                      {availableOptions
+                        .filter((p) => !(configDraft.featuredPlayerIds ?? []).includes(p.id))
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.fullName} ({p.primaryRole} · OVR {p.overallRating} · {p.tier})
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={addFeaturedPlayer}
+                      disabled={!selectedAddPlayerId || (configDraft.featuredPlayerIds?.length ?? 0) >= 6}
+                      className="inline-flex items-center gap-1 bg-[#1E40AF] hover:bg-[#1E3A8A] disabled:opacity-50 text-white px-3 py-2 font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                  {(configDraft.featuredPlayerIds ?? []).length > 0 && (
+                    <div className="divide-y divide-[#1F3352] border border-[#1F3352] bg-[#081529]">
+                      {(configDraft.featuredPlayerIds ?? []).map((pid, idx) => {
+                        const info = availableOptions.find((p) => p.id === pid);
+                        return (
+                          <div key={pid} className="px-3 py-2 flex items-center justify-between gap-2">
+                            <span className="text-white truncate">
+                              {idx + 1}. {info ? `${info.fullName} · ${info.primaryRole} (OVR ${info.overallRating})` : pid}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => moveFeaturedPlayer(idx, -1)}
+                                disabled={idx === 0}
+                                aria-label="Move player up"
+                                className="p-1 text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveFeaturedPlayer(idx, 1)}
+                                disabled={idx === (configDraft.featuredPlayerIds?.length ?? 1) - 1}
+                                aria-label="Move player down"
+                                className="p-1 text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeFeaturedPlayer(pid)}
+                                aria-label="Remove featured player"
+                                className="p-1 text-red-400 hover:text-red-300 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <button

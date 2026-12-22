@@ -31,6 +31,7 @@ import type {
   AutoBidConfig,
   ChallengeAttemptRecord,
   ChallengeDefinition,
+  CompetitionMode,
   ParticipantControllerType,
   PlayerRole,
   PublicPlayerProfile,
@@ -41,6 +42,7 @@ import type {
 import { aiPersonalityService } from './ai/aiPersonalityService.ts';
 import { aiBiddingDecisionService } from './ai/aiBiddingDecisionService.ts';
 import { aiPerformanceService } from './ai/aiPerformanceService.ts';
+import { competitiveRankStore } from './competitiveRankStore.ts';
 import { pacingStore } from './pacingStore.ts';
 
 interface InternalAuctionRoom {
@@ -48,6 +50,8 @@ interface InternalAuctionRoom {
   roomCode: string;
   title: string;
   mode: AuctionMode;
+  competitionMode: CompetitionMode;
+  onlineLeagueSeasonId: string | null;
   visibility: RoomVisibility;
   status: AuctionRoomSummary['status'];
   phase: AuctionRoomSummary['phase'];
@@ -492,6 +496,8 @@ export class AuctionEngineManager {
         ? `${rules.leagueName} · Season ${input.careerContext.seasonNumber} Auction`
         : `${rules.leagueName} · Solo Auction`,
       mode: 'solo',
+      competitionMode: 'online_casual',
+      onlineLeagueSeasonId: null,
       visibility: 'private',
       status: 'lobby',
       phase: 'lobby',
@@ -768,6 +774,8 @@ export class AuctionEngineManager {
       customStartingPurse?: number;
       customMaxSquad?: number;
       customMaxOverseas?: number;
+      competitionMode?: CompetitionMode;
+      onlineLeagueSeasonId?: string | null;
     },
   ): AuctionRoomState {
     const pacingPreset: AuctionPacingPreset =
@@ -819,11 +827,18 @@ export class AuctionEngineManager {
     franchises[0].aiArchetypeLabel = null;
     aiProfiles.delete(franchises[0].id);
 
+    const resolvedCompetitionMode: CompetitionMode =
+      input.competitionMode ?? (input.allowAiBackfill ? 'online_casual' : 'online_ranked');
+    const allowBackfill =
+      resolvedCompetitionMode === 'online_ranked' ? false : Boolean(input.allowAiBackfill);
+
     const room: InternalAuctionRoom = {
       id: crypto.randomUUID(),
       roomCode: createRoomCode(),
       title: input.title?.trim() || `${rules.leagueName} Room`,
       mode: 'multiplayer',
+      competitionMode: resolvedCompetitionMode,
+      onlineLeagueSeasonId: input.onlineLeagueSeasonId ?? null,
       visibility: input.visibility,
       status: 'lobby',
       phase: 'lobby',
@@ -836,7 +851,7 @@ export class AuctionEngineManager {
       hostDisplayName: user.displayName,
       challengeId: null,
       maxHumanPlayers: maxHumans,
-      allowAiBackfill: input.allowAiBackfill,
+      allowAiBackfill: allowBackfill,
       franchises,
       participants: [
         {
@@ -902,7 +917,7 @@ export class AuctionEngineManager {
 
   joinMultiplayerRoom(
     user: UserProfile,
-    params: { roomId?: string; roomCode?: string },
+    params: { roomId?: string; roomCode?: string; bypassVisibilityCheck?: boolean },
   ): AuctionRoomState {
     let target: InternalAuctionRoom | undefined;
     if (params.roomId) {
@@ -924,9 +939,14 @@ export class AuctionEngineManager {
       throw new Error('ROOM_CANCELLED');
     }
 
-    // If joining via roomId without code, block private rooms unless already a member
+    // If joining via roomId without code, block private/friends rooms unless invited or already a member
     const existing = target.participants.find((p) => p.userId === user.id);
-    if (!existing && target.visibility === 'private' && !params.roomCode) {
+    if (
+      !existing &&
+      !params.bypassVisibilityCheck &&
+      (target.visibility === 'private' || target.visibility === 'friends') &&
+      !params.roomCode
+    ) {
       throw new Error('PRIVATE_ROOM_CODE_REQUIRED');
     }
 
@@ -1190,12 +1210,12 @@ export class AuctionEngineManager {
       if (activeHumans.length === 0) throw new Error('NO_PARTICIPANTS');
       const unready = activeHumans.filter((p) => !p.isReady && !p.isHost);
       if (unready.length > 0) throw new Error('PARTICIPANTS_NOT_READY');
-      if (!room.allowAiBackfill && activeHumans.length < 2) {
+      if ((room.competitionMode === 'online_ranked' || !room.allowAiBackfill) && activeHumans.length < 2) {
         throw new Error('MIN_TWO_HUMANS_REQUIRED');
       }
 
-      // Trim unclaimed AI franchises if backfill disabled
-      if (!room.allowAiBackfill) {
+      // Trim unclaimed AI franchises if ranked or backfill disabled
+      if (room.competitionMode === 'online_ranked' || !room.allowAiBackfill) {
         room.franchises = room.franchises.filter((f) => f.ownerUserId !== null);
       }
     }
@@ -2138,6 +2158,27 @@ export class AuctionEngineManager {
       this.evaluateChallengeAttempt(room);
     }
 
+    // Ranked Multiplayer Competitive ELO update (strictly blocked for solo/AI/casual rooms)
+    if (room.mode === 'multiplayer' && room.competitionMode === 'online_ranked') {
+      const humanFranchises = room.franchises.filter(
+        (f) => f.controllerType === 'human_multiplayer' && Boolean(f.ownerUserId),
+      );
+      if (humanFranchises.length >= 2) {
+        const sorted = [...humanFranchises].sort(
+          (a, b) => b.squadCount - a.squadCount || b.remainingPurse - a.remainingPurse,
+        );
+        competitiveRankStore.recordCompetitiveAuctionResult({
+          outcomeId: room.id,
+          competitionMode: room.competitionMode,
+          placements: sorted.map((f, idx) => ({
+            userId: f.ownerUserId!,
+            rankPosition: idx + 1,
+            totalHumans: sorted.length,
+          })),
+        });
+      }
+    }
+
     const finalState = this.toRoomState(room, null);
     for (const listener of this.completionListeners) {
       try {
@@ -2502,6 +2543,8 @@ export class AuctionEngineManager {
       roomCode: createRoomCode(),
       title: challenge.name,
       mode: 'challenge',
+      competitionMode: 'online_casual',
+      onlineLeagueSeasonId: null,
       visibility: 'private',
       status: 'lobby',
       phase: 'lobby',
@@ -2819,6 +2862,8 @@ export class AuctionEngineManager {
       roomCode: room.roomCode,
       title: room.title,
       mode: room.mode,
+      competitionMode: room.competitionMode,
+      onlineLeagueSeasonId: room.onlineLeagueSeasonId,
       visibility: room.visibility,
       status: room.status,
       phase: room.phase,

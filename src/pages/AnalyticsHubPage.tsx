@@ -14,15 +14,18 @@ import type {
   AdvancedAnalyticsReport,
   FranchiseHeadquartersData,
   GameHubDashboardData,
+  LeaderboardEntry,
 } from '../types/domain.ts';
 
-type AnalyticsTab = 'valuation' | 'trends' | 'consistency' | 'seasons' | 'records';
+type AnalyticsTab = 'valuation' | 'trends' | 'consistency' | 'seasons' | 'records' | 'leaderboard';
 
 export function AnalyticsHubPage() {
   const { navigate } = useRouter();
   const [report, setReport] = useState<AdvancedAnalyticsReport | null>(null);
   const [hq, setHq] = useState<FranchiseHeadquartersData | null>(null);
   const [hub, setHub] = useState<GameHubDashboardData | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [rankedSeasonLabel, setRankedSeasonLabel] = useState<string>('Ranked Season 1');
   const [tab, setTab] = useState<AnalyticsTab>('valuation');
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
@@ -30,14 +33,25 @@ export function AnalyticsHubPage() {
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
     try {
-      const [repRes, hqRes, hubRes] = await Promise.all([
+      const [repRes, hqRes, hubRes, lbRes] = await Promise.all([
         apiRequest<{ report: AdvancedAnalyticsReport }>('/api/analytics/overview'),
         apiRequest<FranchiseHeadquartersData>('/api/game/franchise'),
         apiRequest<GameHubDashboardData>('/api/game/hub'),
+        apiRequest<{
+          entries: LeaderboardEntry[];
+          season?: { seasonCode: string; seasonLabel: string };
+        }>('/api/competitive/leaderboard').catch(() => ({
+          entries: [],
+          season: undefined,
+        })),
       ]);
       setReport(repRes.report);
       setHq(hqRes);
       setHub(hubRes);
+      setLeaderboard(lbRes.entries ?? []);
+      if (lbRes.season?.seasonLabel) {
+        setRankedSeasonLabel(lbRes.season.seasonLabel);
+      }
     } catch (err) {
       setNotice({
         type: 'error',
@@ -74,35 +88,35 @@ export function AnalyticsHubPage() {
           <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
             {/* Top Telemetry Strip */}
             <div className="shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              <EditorialCard dark className="p-2.5">
+              <EditorialCard dark className="p-2 sm:p-2.5">
                 <p className="text-[9px] font-display-sans uppercase text-[#D4AF37]">Analytics Dept</p>
-                <p className="font-mono text-lg font-bold text-white tabular-nums">Lv.{report.analyticsLevel}</p>
+                <p className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">Lv.{report.analyticsLevel}</p>
               </EditorialCard>
-              <EditorialCard className="p-2.5">
+              <EditorialCard className="p-2 sm:p-2.5">
                 <p className="text-[9px] font-display-sans uppercase text-[#475569]">Squad / Avg OVR</p>
-                <p className="font-mono text-lg font-bold text-[#0B1B33] tabular-nums">
+                <p className="font-mono text-base sm:text-lg font-bold text-[#0B1B33] tabular-nums">
                   {report.squadSummary.totalPlayers} · {report.squadSummary.avgOverall || '—'}
                 </p>
               </EditorialCard>
-              <EditorialCard className="p-2.5">
+              <EditorialCard className="p-2 sm:p-2.5">
                 <p className="text-[9px] font-display-sans uppercase text-[#475569]">Avg Fitness</p>
-                <p className="font-mono text-lg font-bold text-[#16A34A] tabular-nums">
+                <p className="font-mono text-base sm:text-lg font-bold text-[#16A34A] tabular-nums">
                   {report.squadSummary.avgFitness}%
                 </p>
               </EditorialCard>
-              <EditorialCard className="p-2.5">
+              <EditorialCard className="p-2 sm:p-2.5">
                 <p className="text-[9px] font-display-sans uppercase text-[#475569]">Injured / Expiring</p>
-                <p className="font-mono text-lg font-bold text-[#B91C1C] tabular-nums">
+                <p className="font-mono text-base sm:text-lg font-bold text-[#B91C1C] tabular-nums">
                   {report.squadSummary.injuredCount} / {report.squadSummary.expiringContracts}
                 </p>
               </EditorialCard>
-              <EditorialCard className="p-2.5">
+              <EditorialCard className="p-2 sm:p-2.5">
                 <p className="text-[9px] font-display-sans uppercase text-[#475569]">Auction Spend</p>
                 <p className="font-mono text-sm sm:text-base font-bold text-[#1E40AF] tabular-nums truncate">
                   {formatAuctionMoney(report.expenditureBreakdown.totalAuctionSpend, currency)}
                 </p>
               </EditorialCard>
-              <EditorialCard className="p-2.5">
+              <EditorialCard className="p-2 sm:p-2.5">
                 <p className="text-[9px] font-display-sans uppercase text-[#475569]">Annual Payroll</p>
                 <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums truncate">
                   {formatAuctionMoney(report.expenditureBreakdown.totalAnnualSalaries, currency)}
@@ -115,6 +129,7 @@ export function AnalyticsHubPage() {
               {(
                 [
                   { id: 'valuation', label: 'Squad & Valuation', icon: Users },
+                  { id: 'leaderboard', label: 'Ranked Leaderboards', icon: Trophy },
                   { id: 'trends', label: 'Match Trends', icon: TrendingUp },
                   { id: 'consistency', label: 'Player Consistency', icon: BarChart3 },
                   { id: 'seasons', label: 'Season Comparisons', icon: Trophy },
@@ -127,7 +142,7 @@ export function AnalyticsHubPage() {
                     key={item.id}
                     type="button"
                     onClick={() => setTab(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                       tab === item.id
                         ? 'bg-[#0B1B33] text-white'
                         : 'bg-white border border-[#E2DDD3] text-[#475569] hover:text-[#0B1B33]'
@@ -142,8 +157,8 @@ export function AnalyticsHubPage() {
 
             {/* Tab Views */}
             {tab === 'valuation' && (
-              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
-                <EditorialCard className="lg:col-span-6 p-4 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 overflow-y-auto lg:overflow-hidden hud-scroll">
+                <EditorialCard className="lg:col-span-6 p-3.5 sm:p-4 flex flex-col min-h-0 lg:overflow-hidden">
                   <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-3">
                     <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
                       Role Allocation &amp; Spend Share
@@ -207,7 +222,7 @@ export function AnalyticsHubPage() {
                   )}
                 </EditorialCard>
 
-                <EditorialCard className="lg:col-span-6 p-4 flex flex-col min-h-0 overflow-hidden">
+                <EditorialCard className="lg:col-span-6 p-3.5 sm:p-4 flex flex-col min-h-0 lg:overflow-hidden">
                   <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-3">
                     <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
                       Top Acquisitions &amp; Value Index
@@ -322,7 +337,7 @@ export function AnalyticsHubPage() {
                   <p className="text-xs text-[#475569]">No active squad players to evaluate.</p>
                 ) : (
                   <div className="flex-1 min-h-0 overflow-auto hud-scroll">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full min-w-[560px] text-left text-xs border-collapse">
                       <thead className="sticky top-0 bg-white">
                         <tr className="border-b border-[#E2DDD3] font-display-sans uppercase text-[#475569]">
                           <th className="py-2 pr-3">Player</th>
@@ -379,7 +394,7 @@ export function AnalyticsHubPage() {
                   </p>
                 ) : (
                   <div className="flex-1 min-h-0 overflow-auto hud-scroll">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full min-w-[520px] text-left text-xs border-collapse">
                       <thead className="sticky top-0 bg-white">
                         <tr className="border-b border-[#E2DDD3] font-display-sans uppercase text-[#475569]">
                           <th className="py-2 pr-3">Season</th>
@@ -485,6 +500,89 @@ export function AnalyticsHubPage() {
                   </div>
                 </EditorialCard>
               </div>
+            )}
+
+            {tab === 'leaderboard' && (
+              <EditorialCard className="flex-1 min-h-0 p-4 flex flex-col overflow-hidden">
+                <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2 flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
+                      Competitive Ranked Leaderboards · {rankedSeasonLabel}
+                    </h3>
+                    <p className="text-[11px] text-[#475569]">
+                      Server-authoritative MMR standings from Ranked Online Auctions, Official Leagues &amp; Online Matches
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-[#1E40AF] tabular-nums">
+                    {leaderboard.length} Ranked Owners
+                  </span>
+                </div>
+                {leaderboard.length === 0 ? (
+                  <p className="text-xs text-[#475569]">
+                    Complete a Ranked Online Match or Auction to enter the competitive standings.
+                  </p>
+                ) : (
+                  <div className="flex-1 min-h-0 overflow-auto hud-scroll">
+                    <table className="w-full min-w-[600px] text-left text-xs border-collapse">
+                      <thead className="sticky top-0 bg-white">
+                        <tr className="border-b border-[#E2DDD3] font-display-sans uppercase text-[#475569]">
+                          <th className="py-2 pr-3">Rank</th>
+                          <th className="py-2 pr-3">Owner / Franchise</th>
+                          <th className="py-2 pr-3">Tier &amp; Div</th>
+                          <th className="py-2 pr-3 text-right">MMR</th>
+                          <th className="py-2 pr-3 text-right">W - L</th>
+                          <th className="py-2 pr-3 text-right">Win %</th>
+                          <th className="py-2 text-right">Titles</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2DDD3]">
+                        {leaderboard.map((entry) => (
+                          <tr key={entry.userId} className="hover:bg-[#F8F6F0]">
+                            <td className="py-2 pr-3 font-mono font-bold text-[#0B1B33] tabular-nums">
+                              #{entry.rank}
+                            </td>
+                            <td className="py-2 pr-3">
+                              <div className="flex items-center gap-2">
+                                <span className="font-display-sans font-bold text-[#0B1B33]">
+                                  {entry.displayName}
+                                </span>
+                                <span className="font-mono text-[10px] text-[#475569]">
+                                  Lv.{entry.ownerLevel}
+                                </span>
+                                <span
+                                  className={`text-[10px] font-display-sans font-bold uppercase ${
+                                    entry.isOnline ? 'text-[#16A34A]' : 'text-[#64748B]'
+                                  }`}
+                                >
+                                  {entry.isOnline ? 'Online' : 'Offline'}
+                                </span>
+                              </div>
+                              <span className="text-[11px] text-[#475569]">
+                                {entry.franchiseName} ({entry.franchiseCity})
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3 font-display-sans font-bold text-[#1E40AF]">
+                              {entry.rankTier} {entry.division}
+                            </td>
+                            <td className="py-2 pr-3 text-right font-mono font-bold text-[#0B1B33] tabular-nums">
+                              {entry.rankedRating}
+                            </td>
+                            <td className="py-2 pr-3 text-right font-mono tabular-nums">
+                              {entry.rankedWins} - {entry.rankedLosses}
+                            </td>
+                            <td className="py-2 pr-3 text-right font-mono tabular-nums">
+                              {entry.winRatePct}%
+                            </td>
+                            <td className="py-2 text-right font-mono font-bold text-[#B45309] tabular-nums">
+                              {entry.rankedChampionships}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </EditorialCard>
             )}
           </div>
         )}

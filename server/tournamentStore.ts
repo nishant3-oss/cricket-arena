@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
-import { GLOBAL_LEAGUES_PREVIEW } from '../src/data/phase01Catalog.ts';
+import { GLOBAL_LEAGUES_PREVIEW, OFFICIAL_LEAGUES_CATALOG } from '../src/data/phase01Catalog.ts';
 import { NEUTRAL_FRANCHISE_POOL } from '../src/lib/auctionRules.ts';
 import type {
   BattingApproach,
   BowlingApproach,
+  CompetitionMode,
   CricketFormat,
   MatchCenterState,
   MatchInningsState,
@@ -27,6 +28,7 @@ import type {
   WeatherCondition,
 } from '../src/types/domain.ts';
 import { aiPersonalityService } from './ai/aiPersonalityService.ts';
+import { competitiveRankStore } from './competitiveRankStore.ts';
 import { franchiseHqStore } from './franchiseHqStore.ts';
 import { gameHubStore, registerActiveTournamentProvider, registerTournamentListProvider } from './gameHubStore.ts';
 import { ballsToOversDisplay, hashSeed, matchSimulationEngine } from './matchSimulationEngine.ts';
@@ -197,6 +199,8 @@ interface InternalTournamentRecord {
   createdByUserId: string | null;
   createdAt: string;
   updatedAt: string;
+  competitionMode?: CompetitionMode;
+  onlineLeagueSeasonId?: string | null;
   isCareerLocked?: boolean;
   careerId?: string | null;
 }
@@ -628,6 +632,8 @@ class TournamentStore {
         championTeamName: null,
         playerOfTournament: null,
         createdByUserId: null,
+        competitionMode: 'online_casual',
+        onlineLeagueSeasonId: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -1116,6 +1122,8 @@ class TournamentStore {
       humanTeamKey: humanTeam?.teamKey ?? null,
       nextHumanMatchId: nextHuman?.id ?? null,
       nextPendingMatchId: nextPending?.id ?? null,
+      competitionMode: t.competitionMode ?? 'online_casual',
+      onlineLeagueSeasonId: t.onlineLeagueSeasonId ?? null,
       createdByUserId: t.createdByUserId,
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
@@ -1135,6 +1143,33 @@ class TournamentStore {
     // Grant match XP & Reputation idempotently to any participating human owner
     const homeTeam = t.teams.find((tm) => tm.teamKey === m.homeTeamKey);
     const awayTeam = t.teams.find((tm) => tm.teamKey === m.awayTeamKey);
+
+    // Online Ranked ELO update ONLY when competitionMode === 'online_ranked' and both teams are real human owners
+    if (
+      t.competitionMode === 'online_ranked' &&
+      homeTeam?.controllerType === 'human' &&
+      homeTeam.ownerUserId &&
+      awayTeam?.controllerType === 'human' &&
+      awayTeam.ownerUserId &&
+      homeTeam.ownerUserId !== awayTeam.ownerUserId
+    ) {
+      competitiveRankStore.recordCompetitiveMatchResult({
+        outcomeId: m.id,
+        competitionMode: t.competitionMode,
+        results: [
+          {
+            userId: homeTeam.ownerUserId,
+            opponentUserId: awayTeam.ownerUserId,
+            outcome: m.isTie ? 'tie' : m.winnerTeamKey === homeTeam.teamKey ? 'win' : 'loss',
+          },
+          {
+            userId: awayTeam.ownerUserId,
+            opponentUserId: homeTeam.ownerUserId,
+            outcome: m.isTie ? 'tie' : m.winnerTeamKey === awayTeam.teamKey ? 'win' : 'loss',
+          },
+        ],
+      });
+    }
 
     for (const participant of [homeTeam, awayTeam]) {
       if (!participant || participant.controllerType !== 'human' || !participant.ownerUserId) continue;
@@ -1297,6 +1332,20 @@ class TournamentStore {
           });
         }
       }
+
+      if (t.competitionMode === 'online_ranked') {
+        const humanIds = t.teams
+          .filter((tm) => tm.controllerType === 'human' && tm.ownerUserId)
+          .map((tm) => tm.ownerUserId!);
+        const champTeamObj = t.teams.find((tm) => tm.teamKey === t.championTeamKey);
+        competitiveRankStore.recordCompetitiveTournamentCompletion({
+          outcomeId: t.id,
+          competitionMode: t.competitionMode,
+          championUserId:
+            champTeamObj?.controllerType === 'human' ? champTeamObj.ownerUserId : null,
+          participantUserIds: humanIds,
+        });
+      }
     }
 
     for (const listener of this.matchCompletedListeners) {
@@ -1374,9 +1423,20 @@ class TournamentStore {
     return c;
   }
 
+  private canUserAccessTournament(t: InternalTournamentRecord, userId?: string | null): boolean {
+    if (!t.createdByUserId && !t.careerId) return true;
+    if (!userId) return false;
+    return t.createdByUserId === userId || t.teams.some((tm) => tm.ownerUserId === userId);
+  }
+
+  private canUserControlTournament(t: InternalTournamentRecord, userId: string): boolean {
+    if (!t.createdByUserId && !t.careerId) return true;
+    return t.createdByUserId === userId || t.teams.some((tm) => tm.ownerUserId === userId);
+  }
+
   listTournamentsForUser(user: UserProfile): TournamentRecord[] {
     return Array.from(this.tournaments.values())
-      .filter((t) => t.status !== 'archived')
+      .filter((t) => t.status !== 'archived' && this.canUserAccessTournament(t, user.id))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((t) => this.toTournamentRecord(t, user.id));
   }
@@ -1464,12 +1524,18 @@ class TournamentStore {
   getTournament(id: string, userId?: string | null): TournamentRecord | null {
     const t = this.tournaments.get(id);
     if (!t) return null;
+    if (userId && !this.canUserAccessTournament(t, userId)) {
+      throw new Error('TOURNAMENT_FORBIDDEN');
+    }
     return this.toTournamentRecord(t, userId);
   }
 
   enrollUserInTournament(tournamentId: string, user: UserProfile): TournamentRecord {
     const t = this.tournaments.get(tournamentId);
     if (!t) throw new Error('TOURNAMENT_NOT_FOUND');
+    if (!this.canUserControlTournament(t, user.id)) {
+      throw new Error('TOURNAMENT_FORBIDDEN');
+    }
 
     const existing = t.teams.find((tm) => tm.ownerUserId === user.id);
     if (existing) {
@@ -1513,12 +1579,17 @@ class TournamentStore {
       winPoints?: number;
       tiePoints?: number;
       tieBreakerOrder?: TournamentTieBreaker[];
+      competitionMode?: CompetitionMode;
+      onlineLeagueSeasonId?: string | null;
     },
   ): TournamentRecord {
     const now = new Date().toISOString();
-    const league =
-      GLOBAL_LEAGUES_PREVIEW.find((l) => l.code === (input.leagueCode || 'AUS')) ??
-      GLOBAL_LEAGUES_PREVIEW[2];
+    const reqCode = (input.leagueCode || 'BBL').toUpperCase();
+    const officialMatch = OFFICIAL_LEAGUES_CATALOG.find((l) => l.code === reqCode);
+    const previewMatch = GLOBAL_LEAGUES_PREVIEW.find((l) => l.code === reqCode);
+    const leagueCode = officialMatch?.code ?? previewMatch?.code ?? 'BBL';
+    const leagueName = officialMatch?.name ?? previewMatch?.name ?? 'Big Bash League';
+
     const teamCount = Math.max(2, Math.min(8, Math.round(input.teamCount ?? 4)));
     const { team: humanTeam, usedPlayerIds } = this.buildHumanTeamEntry(user, 'Group A');
     const excluded = new Set([humanTeam.franchiseName.toLowerCase()]);
@@ -1533,11 +1604,11 @@ class TournamentStore {
 
     const t: InternalTournamentRecord = {
       id,
-      code: `${league.code}-${input.cricketFormat}-${Date.now().toString().slice(-4)}`,
-      name: input.name.trim() || `${league.name} ${input.cricketFormat}`,
+      code: `${leagueCode}-${input.cricketFormat}-${Date.now().toString().slice(-4)}`,
+      name: input.name.trim() || `${leagueName} ${input.cricketFormat}`,
       seasonLabel: 'Season I',
-      leagueCode: league.code,
-      leagueName: league.name,
+      leagueCode,
+      leagueName,
       cricketFormat: input.cricketFormat,
       tournamentFormat: input.tournamentFormat,
       status: 'upcoming',
@@ -1561,6 +1632,8 @@ class TournamentStore {
       championTeamName: null,
       playerOfTournament: null,
       createdByUserId: user.id,
+      competitionMode: input.competitionMode ?? 'online_casual',
+      onlineLeagueSeasonId: input.onlineLeagueSeasonId ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -1740,6 +1813,8 @@ class TournamentStore {
       championTeamName: null,
       playerOfTournament: null,
       createdByUserId: user.id,
+      competitionMode: 'online_casual',
+      onlineLeagueSeasonId: null,
       createdAt: now,
       updatedAt: now,
       isCareerLocked: true,
@@ -1813,6 +1888,9 @@ class TournamentStore {
     const found = this.findMatch(matchId);
     if (!found) return null;
     const { tournament: t, match: m } = found;
+    if (user && !this.canUserAccessTournament(t, user.id)) {
+      throw new Error('MATCH_FORBIDDEN');
+    }
     const home = t.teams.find((tm) => tm.teamKey === m.homeTeamKey)!;
     const away = t.teams.find((tm) => tm.teamKey === m.awayTeamKey)!;
     const venue = matchSimulationEngine.getVenueById(m.venueId) ?? matchSimulationEngine.listVenues(true)[0];
@@ -1907,6 +1985,9 @@ class TournamentStore {
     const found = this.findMatch(matchId);
     if (!found) throw new Error('MATCH_NOT_FOUND');
     const { tournament: t, match: m } = found;
+    if (!this.canUserControlTournament(t, user.id)) {
+      throw new Error('MATCH_FORBIDDEN');
+    }
     const now = new Date().toISOString();
 
     if (payload.mode && ['instant', 'over_by_over', 'ball_by_ball'].includes(payload.mode)) {
@@ -2057,6 +2138,9 @@ class TournamentStore {
   } {
     const t = this.tournaments.get(tournamentId);
     if (!t) throw new Error('TOURNAMENT_NOT_FOUND');
+    if (!this.canUserControlTournament(t, user.id)) {
+      throw new Error('TOURNAMENT_FORBIDDEN');
+    }
 
     const nextMatch =
       t.matches.find((m) => m.status !== 'completed') ?? null;
@@ -2128,6 +2212,8 @@ class TournamentStore {
       championTeamName: null,
       playerOfTournament: null,
       createdByUserId: null,
+      competitionMode: 'online_casual',
+      onlineLeagueSeasonId: null,
       createdAt: now,
       updatedAt: now,
     };

@@ -27,6 +27,7 @@ export interface UserProfile {
   savedCareerAuctionId: string | null;
   franchiseEmblem: string;
   franchiseTagline: string;
+  competitiveProfile?: CompetitiveRankProfile;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
@@ -470,7 +471,8 @@ export type AuctionPhase =
   | 'completed';
 
 export type AuctionLotStatus = 'queued' | 'active' | 'final_call' | 'sold' | 'unsold';
-export type RoomVisibility = 'public' | 'private';
+export type CompetitionMode = 'online_ranked' | 'online_casual' | 'offline_practice';
+export type RoomVisibility = 'public' | 'private' | 'friends';
 export type ParticipantControllerType = 'human_solo' | 'human_multiplayer' | 'ai';
 export type ParticipantState =
   | 'joined'
@@ -671,6 +673,8 @@ export interface AuctionRoomSummary {
   roomCode: string;
   title: string;
   mode: AuctionMode;
+  competitionMode?: CompetitionMode;
+  onlineLeagueSeasonId?: string | null;
   visibility: RoomVisibility;
   status: AuctionStatus;
   phase: AuctionPhase;
@@ -1043,6 +1047,16 @@ export interface GameNotificationRecord {
 
 export type QuickPlayModeKey = 'solo' | 'multiplayer' | 'challenge' | 'quick' | 'custom';
 
+export type LobbyModeId =
+  | 'career'
+  | 'auction'
+  | 'tournament'
+  | 'multiplayer'
+  | 'challenge'
+  | 'custom'
+  | 'franchise'
+  | 'records';
+
 export interface GameHomeConfig {
   heroHeadline: string;
   heroSubheadline: string;
@@ -1052,6 +1066,9 @@ export interface GameHomeConfig {
   promoBannerCtaLabel: string;
   promoBannerCtaRoute: string;
   featuredModes: QuickPlayModeKey[];
+  visibleLobbyModes?: LobbyModeId[];
+  featuredPlayerIds?: string[];
+  heroBackdropUrl?: string;
   featuredChallengeId: string | null;
   visibleLeagueCodes: string[];
   updatedByEmail: string | null;
@@ -1090,6 +1107,9 @@ export interface GameHubDashboardData {
     unlockedLeaguesCount: number;
     totalLeaguesCount: number;
   };
+  activeCareerSave?: CareerSaveSlotSummary | null;
+  careerSavesCount?: number;
+  trophiesCount?: number;
   continueAuction: AuctionRoomSummary | null;
   recentAuctions: AuctionRoomSummary[];
   recentActivity: Array<{
@@ -1139,6 +1159,26 @@ export interface GameHubDashboardData {
     nextMatchId: string | null;
     nextMatchLabel: string | null;
   } | null;
+  competitiveProfile?: CompetitiveRankProfile;
+  onlinePresenceSummary?: {
+    onlineOwnersCount: number;
+    friendsOnlineCount: number;
+    pendingFriendRequestsCount: number;
+    pendingInvitesCount: number;
+    unreadSocialCount: number;
+  };
+  onlineLeaguesPreview?: OfficialLeagueSeason[];
+  upcomingOnlineMatches?: Array<{
+    matchId: string;
+    tournamentId: string;
+    tournamentName: string;
+    leagueCode: string;
+    opponentName: string;
+    cricketFormat: CricketFormat;
+    stageLabel: string;
+    competitionMode: CompetitionMode;
+  }>;
+  activeMatchmakingTicket?: MatchmakingTicket | null;
 }
 
 export interface FranchiseHeadquartersData {
@@ -1916,6 +1956,8 @@ export interface TournamentRecord {
   humanTeamKey: string | null;
   nextHumanMatchId: string | null;
   nextPendingMatchId: string | null;
+  competitionMode?: CompetitionMode;
+  onlineLeagueSeasonId?: string | null;
   createdByUserId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -2752,10 +2794,229 @@ export interface AdvancedAnalyticsReport {
     result: string;
     spend: number;
   }>;
+}// ============================================================================
+// ONLINE-FIRST MULTIPLAYER, COMPETITIVE RANK, OFFICIAL LEAGUES & SOCIAL TYPES
+// ============================================================================
+
+export type CompetitiveRankTier =
+  | 'Bronze'
+  | 'Silver'
+  | 'Gold'
+  | 'Platinum'
+  | 'Diamond'
+  | 'Master'
+  | 'Grandmaster'
+  | 'Legend';
+
+export interface SeasonalRankHistoryEntry {
+  seasonCode: string;
+  seasonNumber: number;
+  finalRating: number;
+  peakRating: number;
+  finalTier: CompetitiveRankTier;
+  rankedMatchesPlayed: number;
+  rankedWins: number;
+  rankedLosses: number;
+  rankedAuctionsCompleted: number;
+  championshipsWon: number;
+  leaderboardPeakRank: number | null;
+  rewardTitle: string | null;
+  endedAt: string;
 }
 
+export interface CompetitiveRankProfile {
+  userId: string;
+  seasonCode: string;
+  seasonNumber: number;
+  rankedRating: number;
+  peakRating: number;
+  rankTier: CompetitiveRankTier;
+  division: 'I' | 'II' | 'III';
+  rankedWins: number;
+  rankedLosses: number;
+  rankedTies: number;
+  rankedAuctionsCompleted: number;
+  rankedTournamentsPlayed: number;
+  rankedChampionships: number;
+  winStreak: number;
+  bestWinStreak: number;
+  ratingDeltaLastMatch: number;
+  recentForm: Array<'W' | 'L' | 'T'>;
+  seasonalRewardsUnlocked: string[];
+  seasonHistory: SeasonalRankHistoryEntry[];
+  updatedAt: string;
+}
 
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  displayName: string;
+  franchiseName: string;
+  franchiseCity: string;
+  franchiseEmblem: string;
+  ownerLevel: number;
+  rankedRating: number;
+  rankTier: CompetitiveRankTier;
+  division: 'I' | 'II' | 'III';
+  rankedWins: number;
+  rankedLosses: number;
+  winRatePct: number;
+  rankedChampionships: number;
+  isOnline: boolean;
+}
 
+export type OfficialLeagueCode =
+  | 'IPL'
+  | 'WPL'
+  | 'PSL'
+  | 'BBL'
+  | 'SA20'
+  | 'CPL'
+  | 'ILT20'
+  | 'THE_HUNDRED'
+  | 'BPL'
+  | 'LPL'
+  | 'MLC'
+  | string;
 
+export type OnlineLeagueStatus =
+  | 'registration_open'
+  | 'active'
+  | 'playoffs'
+  | 'scheduled'
+  | 'unavailable';
 
+export interface OfficialLeagueSeason {
+  id: string;
+  code: OfficialLeagueCode;
+  name: string;
+  shortName: string;
+  countryOrRegion: string;
+  cricketFormat: CricketFormat;
+  tierLabel: string;
+  accentHex: string;
+  seasonCode: string;
+  seasonLabel: string;
+  status: OnlineLeagueStatus;
+  isRanked: boolean;
+  requiresOnline: boolean;
+  minHumanOwners: number;
+  maxFranchises: number;
+  registeredUserIds: string[];
+  registeredOwners: Array<{
+    userId: string;
+    displayName: string;
+    franchiseName: string;
+    franchiseCity: string;
+    franchiseEmblem: string;
+    registeredAt: string;
+  }>;
+  registrationOpensAt: string | null;
+  registrationClosesAt: string | null;
+  seasonStartsAt: string | null;
+  purseAmount: number;
+  currency: string;
+  minSquadSize: number;
+  maxSquadSize: number;
+  maxOverseas: number;
+  activeAuctionRoomId: string | null;
+  activeTournamentId: string | null;
+  unavailableReason: string | null;
+  description: string;
+  updatedAt: string;
+}
+
+export type OnlinePresenceState = 'online' | 'in_lobby' | 'in_auction' | 'in_match' | 'in_career' | 'offline';
+
+export interface OwnerPresenceRecord {
+  userId: string;
+  displayName: string;
+  franchiseName: string;
+  franchiseCity: string;
+  franchiseEmblem: string;
+  ownerLevel: number;
+  rankedRating: number;
+  rankTier: CompetitiveRankTier;
+  status: OnlinePresenceState;
+  activityLabel: string;
+  roomId: string | null;
+  lastSeenAt: string;
+}
+
+export type FriendRequestStatus = 'pending' | 'accepted' | 'declined';
+
+export interface FriendRelationRecord {
+  id: string;
+  requesterUserId: string;
+  recipientUserId: string;
+  status: FriendRequestStatus;
+  peerUserId: string;
+  peerDisplayName: string;
+  peerFranchiseName: string;
+  peerFranchiseEmblem: string;
+  peerOwnerLevel: number;
+  peerRankTier: CompetitiveRankTier;
+  peerRankedRating: number;
+  peerOnlineStatus: OnlinePresenceState;
+  peerActivityLabel: string;
+  direction: 'incoming' | 'outgoing' | 'friend';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MultiplayerInviteType = 'auction_room' | 'online_league' | 'tournament';
+export type MultiplayerInviteStatus = 'pending' | 'accepted' | 'declined' | 'expired';
+
+export interface MultiplayerInviteRecord {
+  id: string;
+  type: MultiplayerInviteType;
+  senderUserId: string;
+  senderDisplayName: string;
+  senderFranchiseName: string;
+  recipientUserId: string;
+  targetId: string;
+  targetCode: string | null;
+  targetTitle: string;
+  leagueCode: string;
+  competitionMode: CompetitionMode;
+  message: string;
+  status: MultiplayerInviteStatus;
+  createdAt: string;
+  respondedAt: string | null;
+}
+
+export interface MatchmakingTicket {
+  id: string;
+  userId: string;
+  displayName: string;
+  queueType: 'ranked_auction' | 'casual_auction' | 'ranked_league';
+  leagueCode: string;
+  auctionFormat: AuctionFormat;
+  rankedRating: number;
+  status: 'searching' | 'matched' | 'cancelled';
+  matchedRoomId: string | null;
+  matchedRoomCode: string | null;
+  joinedAt: string;
+  updatedAt: string;
+}
+
+export type PlayerReportCategory = 'collusion' | 'harassment' | 'match_manipulation' | 'impersonation' | 'bug_abuse';
+export type PlayerReportStatus = 'open' | 'under_review' | 'resolved' | 'dismissed';
+
+export interface PlayerReportRecord {
+  id: string;
+  reporterUserId: string;
+  reporterDisplayName: string;
+  reportedUserId: string;
+  reportedDisplayName: string;
+  category: PlayerReportCategory;
+  contextType: 'auction' | 'tournament' | 'lobby' | 'profile';
+  contextId: string | null;
+  reason: string;
+  status: PlayerReportStatus;
+  adminResolutionNote: string | null;
+  reviewedByEmail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 

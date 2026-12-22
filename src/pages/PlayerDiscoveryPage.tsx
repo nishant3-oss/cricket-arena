@@ -272,33 +272,33 @@ export function PlayerDiscoveryPage() {
         )}
 
         {/* Scouting Network Telemetry Banner */}
-        <div className="shrink-0 bg-[#0B1B33] text-white border border-[#1F3352] p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4 text-xs">
+        <div className="shrink-0 rounded-lg bg-[#0B1B33] text-white border border-[#1F3352] p-2.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs">
             <div>
               <p className="text-[10px] font-display-sans font-bold uppercase tracking-widest text-[#D4AF37]">
                 Scouting Network Lv.{scouting?.scoutingLevel ?? 1}
               </p>
-              <p className="font-mono text-sm font-bold text-white tabular-nums">
+              <p className="font-mono text-xs sm:text-sm font-bold text-white tabular-nums">
                 Max Accuracy Cap: {scouting?.accuracyCapPct ?? 60}%
               </p>
             </div>
             <div className="h-7 w-px bg-[#1F3352] hidden sm:block" />
             <div>
               <p className="text-[10px] uppercase text-slate-400">Scouting Points</p>
-              <p className="font-mono text-sm font-bold text-[#D4AF37] tabular-nums">
+              <p className="font-mono text-xs sm:text-sm font-bold text-[#D4AF37] tabular-nums">
                 {scouting?.scoutingPointsRemaining ?? 0} / {scouting?.scoutingPointsMax ?? 0}
               </p>
             </div>
             <div>
               <p className="text-[10px] uppercase text-slate-400">Shortlist</p>
-              <p className="font-mono text-sm font-bold text-white tabular-nums">
+              <p className="font-mono text-xs sm:text-sm font-bold text-white tabular-nums">
                 {scouting?.shortlistCount ?? 0} / {scouting?.maxShortlist ?? 15}
               </p>
             </div>
             {purse && (
               <div>
                 <p className="text-[10px] uppercase text-slate-400">Purse</p>
-                <p className="font-mono text-sm font-bold text-[#16A34A] tabular-nums">
+                <p className="font-mono text-xs sm:text-sm font-bold text-[#16A34A] tabular-nums">
                   {formatAuctionMoney(purse.remainingPurse, purse.currency)}
                 </p>
               </div>
@@ -309,7 +309,7 @@ export function PlayerDiscoveryPage() {
             <button
               type="button"
               onClick={() => navigate('/franchise/facilities')}
-              className="border border-white/25 hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-3 py-1.5 cursor-pointer whitespace-nowrap"
+              className="rounded-md border border-white/25 hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-3 min-h-[36px] cursor-pointer whitespace-nowrap"
             >
               Upgrade Network
             </button>
@@ -317,7 +317,7 @@ export function PlayerDiscoveryPage() {
               type="button"
               disabled={refreshingCycle}
               onClick={() => void handleRefreshCycle()}
-              className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3 py-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3 min-h-[36px] cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingCycle ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>Refresh Cycle</span>
@@ -326,7 +326,7 @@ export function PlayerDiscoveryPage() {
         </div>
 
         {/* Navigation Tabs + Filters */}
-        <EditorialCard className="shrink-0 p-3 space-y-2.5">
+        <EditorialCard className="shrink-0 p-2.5 sm:p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 overflow-x-auto hud-scroll">
               <button
@@ -335,7 +335,7 @@ export function PlayerDiscoveryPage() {
                   setTab('pool');
                   setPage(1);
                 }}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`rounded-md px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === 'pool' ? 'bg-[#0B1B33] text-white' : 'bg-[#F8F6F0] border border-[#E2DDD3] text-[#475569]'
                 }`}
               >
@@ -347,7 +347,7 @@ export function PlayerDiscoveryPage() {
                   setTab('shortlist');
                   setPage(1);
                 }}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`rounded-md px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === 'shortlist'
                     ? 'bg-[#0B1B33] text-white'
                     : 'bg-[#F8F6F0] border border-[#E2DDD3] text-[#475569]'
@@ -358,7 +358,7 @@ export function PlayerDiscoveryPage() {
               <button
                 type="button"
                 onClick={() => setTab('compare')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === 'compare'
                     ? 'bg-[#1E40AF] text-white'
                     : 'bg-[#F8F6F0] border border-[#E2DDD3] text-[#475569]'
@@ -388,7 +388,7 @@ export function PlayerDiscoveryPage() {
                     setPage(1);
                   }}
                   placeholder="Search player, country, role..."
-                  className="w-full bg-[#F8F6F0] border border-[#E2DDD3] focus:border-[#1E40AF] focus:outline-none pl-8 pr-2.5 py-1.5 text-xs text-[#0B1B33]"
+                  className="w-full rounded-md bg-[#F8F6F0] border border-[#E2DDD3] focus:border-[#1E40AF] focus:outline-none pl-8 pr-2.5 py-1.5 min-h-[36px] text-xs text-[#0B1B33]"
                 />
               </div>
 
@@ -398,7 +398,7 @@ export function PlayerDiscoveryPage() {
                   setRole(e.target.value);
                   setPage(1);
                 }}
-                className="bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 text-xs text-[#0B1B33]"
+                className="rounded-md bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 min-h-[36px] text-xs text-[#0B1B33]"
               >
                 <option value="all">All Playing Roles</option>
                 {PLAYER_ROLES.map((r) => (
@@ -414,7 +414,7 @@ export function PlayerDiscoveryPage() {
                   setTier(e.target.value);
                   setPage(1);
                 }}
-                className="bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 text-xs text-[#0B1B33]"
+                className="rounded-md bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 min-h-[36px] text-xs text-[#0B1B33]"
               >
                 <option value="all">All Player Tiers</option>
                 {PLAYER_TIERS.map((t) => (
@@ -430,7 +430,7 @@ export function PlayerDiscoveryPage() {
                   setAccuracyFilter(e.target.value as typeof accuracyFilter);
                   setPage(1);
                 }}
-                className="bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 text-xs text-[#0B1B33]"
+                className="rounded-md bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 min-h-[36px] text-xs text-[#0B1B33]"
               >
                 <option value="all">All Scouting Tiers</option>
                 <option value="scouted">Scouted Dossiers Only</option>
@@ -480,7 +480,7 @@ export function PlayerDiscoveryPage() {
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-auto hud-scroll">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full min-w-[540px] text-left text-xs border-collapse">
                   <thead className="sticky top-0 bg-white">
                     <tr className="border-b border-[#E2DDD3] font-display-sans">
                       <th className="py-2 pr-3 text-[#475569] uppercase">Metric</th>
@@ -573,7 +573,7 @@ export function PlayerDiscoveryPage() {
                   return (
                     <div
                       key={p.id}
-                      className="border border-[#E2DDD3] bg-[#F8F6F0]/60 p-3 flex flex-col justify-between gap-2.5"
+                      className="rounded-lg border border-[#E2DDD3] bg-[#F8F6F0]/60 p-2.5 sm:p-3 flex flex-col justify-between gap-2"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2 border-b border-[#E2DDD3] pb-2">
@@ -655,7 +655,7 @@ export function PlayerDiscoveryPage() {
                             disabled={savingFlags}
                             onClick={() => void handleToggleFlag(p.id, { shortlisted: !rep.shortlisted })}
                             title={rep.shortlisted ? 'Remove from Shortlist' : 'Add to Shortlist'}
-                            className={`p-1.5 border cursor-pointer ${
+                            className={`rounded-md p-1.5 border cursor-pointer ${
                               rep.shortlisted
                                 ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0B1B33]'
                                 : 'bg-white border-[#CBD5E1] text-[#475569]'
@@ -668,7 +668,7 @@ export function PlayerDiscoveryPage() {
                             disabled={savingFlags}
                             onClick={() => void handleToggleFlag(p.id, { watchlisted: !rep.watchlisted })}
                             title={rep.watchlisted ? 'Remove Watchlist' : 'Watchlist Player'}
-                            className={`p-1.5 border cursor-pointer ${
+                            className={`rounded-md p-1.5 border cursor-pointer ${
                               rep.watchlisted
                                 ? 'bg-[#1E40AF] border-[#1E40AF] text-white'
                                 : 'bg-white border-[#CBD5E1] text-[#475569]'
@@ -680,7 +680,7 @@ export function PlayerDiscoveryPage() {
                             type="button"
                             onClick={() => void toggleCompare(p.id)}
                             title="Toggle Compare"
-                            className={`p-1.5 border cursor-pointer ${
+                            className={`rounded-md p-1.5 border cursor-pointer ${
                               isCompared
                                 ? 'bg-[#0B1B33] border-[#0B1B33] text-[#D4AF37]'
                                 : 'bg-white border-[#CBD5E1] text-[#475569]'
@@ -695,7 +695,7 @@ export function PlayerDiscoveryPage() {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleRunScout(p.id, 'standard')}
-                            className="bg-white border border-[#0B1B33] hover:bg-[#0B1B33] hover:text-white text-[#0B1B33] font-display-sans font-semibold text-[11px] px-2 py-1 cursor-pointer disabled:opacity-40"
+                            className="rounded-md bg-white border border-[#0B1B33] hover:bg-[#0B1B33] hover:text-white text-[#0B1B33] font-display-sans font-semibold text-[11px] px-2.5 py-1 min-h-[30px] cursor-pointer disabled:opacity-40"
                           >
                             {isBusy ? '...' : 'Scout'}
                           </button>
@@ -703,14 +703,14 @@ export function PlayerDiscoveryPage() {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleRunScout(p.id, 'deep')}
-                            className="bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-[11px] px-2 py-1 cursor-pointer disabled:opacity-40"
+                            className="rounded-md bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1 min-h-[30px] cursor-pointer disabled:opacity-40"
                           >
                             Deep
                           </button>
                           <button
                             type="button"
                             onClick={() => openDossier(rep)}
-                            className="inline-flex items-center gap-1 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-md bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1 min-h-[30px] cursor-pointer"
                           >
                             <Eye className="w-3 h-3 text-[#D4AF37]" aria-hidden="true" />
                             <span>Dossier</span>
@@ -756,9 +756,9 @@ export function PlayerDiscoveryPage() {
 
       {/* Scouting Dossier Modal */}
       {selectedReport && (
-        <div className="fixed inset-0 z-50 bg-[#0B1B33]/80 flex items-center justify-center p-3 sm:p-5" role="dialog" aria-modal="true">
-          <div className="bg-[#F8F6F0] border border-[#0B1B33] text-[#1A2333] w-full max-w-4xl max-h-[90dvh] flex flex-col shadow-2xl">
-            <div className="shrink-0 bg-[#0B1B33] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="fixed inset-0 z-50 bg-[#0B1B33]/80 flex items-center justify-center p-2.5 sm:p-5" role="dialog" aria-modal="true">
+          <div className="bg-[#F8F6F0] border border-[#0B1B33] rounded-xl overflow-hidden text-[#1A2333] w-full max-w-4xl max-h-[90dvh] flex flex-col shadow-2xl">
+            <div className="shrink-0 bg-[#0B1B33] text-white p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-3 min-w-0">
                 <PlayerAvatar
                   photoUrl={selectedReport.player.photoUrl}
@@ -768,10 +768,10 @@ export function PlayerDiscoveryPage() {
                   size="lg"
                 />
                 <div className="min-w-0">
-                  <p className="font-display-sans text-[11px] font-semibold uppercase tracking-widest text-[#D4AF37]">
+                  <p className="font-display-sans text-[10px] sm:text-[11px] font-semibold uppercase tracking-widest text-[#D4AF37]">
                     {selectedReport.player.playerCode} · {selectedReport.accuracyLabel} ({selectedReport.accuracyPct}% Accuracy)
                   </p>
-                  <h2 className="font-editorial text-xl sm:text-2xl font-bold text-white truncate">
+                  <h2 className="font-editorial text-lg sm:text-2xl font-bold text-white truncate">
                     {selectedReport.player.fullName}
                   </h2>
                   <p className="text-xs text-slate-300">
@@ -782,9 +782,9 @@ export function PlayerDiscoveryPage() {
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="bg-[#101F36] border border-[#293852] px-3 py-1.5 text-center">
+                <div className="rounded-md bg-[#101F36] border border-[#293852] px-3 py-1.5 text-center">
                   <p className="text-[9px] uppercase text-[#D4AF37]">OVR Range</p>
-                  <p className="font-mono font-bold text-base text-white tabular-nums">
+                  <p className="font-mono font-bold text-sm sm:text-base text-white tabular-nums">
                     {selectedReport.revealedTrueOvrRange}
                   </p>
                 </div>
@@ -792,16 +792,16 @@ export function PlayerDiscoveryPage() {
                   type="button"
                   onClick={closeDossier}
                   aria-label="Close scouting dossier"
-                  className="p-1.5 text-slate-300 hover:text-white cursor-pointer"
+                  className="rounded-md p-1.5 text-slate-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-4 sm:p-5 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
               {/* Target Bid + Scout Actions */}
-              <div className="bg-white border border-[#E2DDD3] p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div className="rounded-lg bg-white border border-[#E2DDD3] p-3 sm:p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                 <div className="md:col-span-4">
                   <label className="block text-[11px] font-display-sans font-semibold text-[#0B1B33] mb-1">
                     <Target className="w-3 h-3 inline mr-1 text-[#1E40AF]" />
@@ -917,7 +917,7 @@ export function PlayerDiscoveryPage() {
               <button
                 type="button"
                 onClick={closeDossier}
-                className="bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold px-4 py-1.5 cursor-pointer"
+                className="rounded-md bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold px-4 min-h-[36px] cursor-pointer"
               >
                 Close Dossier
               </button>

@@ -109,21 +109,21 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
             <LoadingStateBlock label="Loading player dossier..." />
           </div>
         ) : !assignment ? (
-          <EditorialCard className="p-8 text-center">
-            <p className="font-editorial text-xl font-bold text-[#0B1B33]">Player Not Found in Franchise</p>
+          <EditorialCard className="rounded-lg p-6 sm:p-8 text-center">
+            <p className="font-editorial text-lg sm:text-xl font-bold text-[#0B1B33]">Player Not Found in Franchise</p>
             <button
               type="button"
               onClick={() => navigate('/franchise/squad')}
-              className="mt-4 bg-[#0B1B33] text-white font-display-sans font-semibold text-xs px-4 py-2 cursor-pointer"
+              className="mt-4 rounded-md bg-[#0B1B33] text-white font-display-sans font-semibold text-xs px-4 py-2 min-h-[38px] cursor-pointer"
             >
               Return to Squad
             </button>
           </EditorialCard>
         ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-y-auto lg:overflow-hidden hud-scroll">
-            <EditorialCard className="lg:col-span-8 p-4 sm:p-5 flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto hud-scroll">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#E2DDD3] pb-4">
-                <div className="flex items-start gap-3.5">
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 overflow-y-auto lg:overflow-hidden hud-scroll">
+            <EditorialCard className="lg:col-span-8 rounded-lg p-3 sm:p-5 flex flex-col gap-3 sm:gap-4 lg:min-h-0 lg:overflow-y-auto hud-scroll">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-3 border-b border-[#E2DDD3] pb-3 sm:pb-4">
+                <div className="flex items-start gap-3">
                   <PlayerAvatar
                     photoUrl={assignment.player.photoUrl}
                     name={assignment.player.fullName}
@@ -132,11 +132,11 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                     size="lg"
                   />
                   <div>
-                    <p className="font-mono text-xs uppercase tracking-wider text-[#1E40AF] font-semibold">
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-[#1E40AF] font-semibold">
                       {assignment.player.playerCode} · {assignment.player.market.playerTier} ·{' '}
                       {assignment.player.market.overseasClassification}
                     </p>
-                    <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#0B1B33] mt-0.5">
+                    <h2 className="font-editorial text-xl sm:text-3xl font-bold text-[#0B1B33] mt-0.5">
                       {assignment.player.fullName}
                     </h2>
                     <p className="text-xs sm:text-sm text-[#475569] mt-0.5">
@@ -150,36 +150,36 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                   </div>
                 </div>
 
-                <div className="bg-[#0B1B33] text-white px-4 py-2.5 text-center shrink-0">
+                <div className="bg-[#0B1B33] text-white rounded-md px-3.5 sm:px-4 py-2 text-center shrink-0 self-start">
                   <p className="text-[10px] uppercase tracking-widest text-[#D4AF37]">Overall Rating</p>
-                  <p className="font-mono text-2xl font-bold tabular-nums">
+                  <p className="font-mono text-xl sm:text-2xl font-bold tabular-nums">
                     {assignment.player.ratings.overallRating}
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#F8F6F0] border border-[#E2DDD3] p-3 text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 rounded-md bg-[#F8F6F0] border border-[#E2DDD3] p-2.5 sm:p-3 text-center">
                 <div>
                   <p className="text-[10px] uppercase text-[#475569]">Batting</p>
-                  <p className="font-mono text-lg font-bold text-[#0B1B33] tabular-nums">
+                  <p className="font-mono text-base sm:text-lg font-bold text-[#0B1B33] tabular-nums">
                     {assignment.player.ratings.battingRating}
                   </p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase text-[#475569]">Bowling</p>
-                  <p className="font-mono text-lg font-bold text-[#0B1B33] tabular-nums">
+                  <p className="font-mono text-base sm:text-lg font-bold text-[#0B1B33] tabular-nums">
                     {assignment.player.ratings.bowlingRating}
                   </p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase text-[#475569]">Fielding</p>
-                  <p className="font-mono text-lg font-bold text-[#0B1B33] tabular-nums">
+                  <p className="font-mono text-base sm:text-lg font-bold text-[#0B1B33] tabular-nums">
                     {assignment.player.ratings.fieldingRating}
                   </p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase text-[#475569]">Form / Potential</p>
-                  <p className="font-mono text-lg font-bold text-[#16A34A] tabular-nums">
+                  <p className="font-mono text-base sm:text-lg font-bold text-[#16A34A] tabular-nums">
                     {assignment.player.form.currentForm} / {assignment.player.form.potential}
                   </p>
                 </div>
@@ -189,28 +189,28 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                 <h3 className="font-display-sans text-xs font-bold uppercase tracking-wider text-[#0B1B33] mb-2">
                   T20 &amp; Franchise Career Numbers
                 </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs border border-[#E2DDD3] p-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 text-xs rounded-md border border-[#E2DDD3] p-2.5 sm:p-3">
                   <div>
                     <p className="text-[#475569]">Matches</p>
-                    <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                    <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                       {assignment.player.form.careerMatches}
                     </p>
                   </div>
                   <div>
                     <p className="text-[#475569]">Career Runs</p>
-                    <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                    <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                       {assignment.player.form.careerRuns}
                     </p>
                   </div>
                   <div>
                     <p className="text-[#475569]">Career Wickets</p>
-                    <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                    <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                       {assignment.player.form.careerWickets}
                     </p>
                   </div>
                   <div>
                     <p className="text-[#475569]">Strike Rate / Econ</p>
-                    <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                    <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                       {assignment.player.form.careerStrikeRate} / {assignment.player.form.careerEconomy}
                     </p>
                   </div>
@@ -230,7 +230,7 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
             </EditorialCard>
 
             <div className="lg:col-span-4 flex flex-col gap-3">
-              <EditorialCard dark className="p-4 sm:p-5 space-y-3.5">
+              <EditorialCard dark className="rounded-lg p-3.5 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="font-display-sans text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
                     Franchise Contract
@@ -240,7 +240,7 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
 
                 <div>
                   <p className="text-xs text-slate-300">Acquisition Price</p>
-                  <p className="font-mono text-2xl font-bold text-[#D4AF37] tabular-nums">
+                  <p className="font-mono text-xl sm:text-2xl font-bold text-[#D4AF37] tabular-nums">
                     {formatAuctionMoney(assignment.purchasePrice, assignment.currency)}
                   </p>
                 </div>
@@ -273,7 +273,7 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                     <button
                       type="button"
                       onClick={() => navigate('/franchise/playing-xi')}
-                      className="w-full bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs py-2.5 px-4 flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs py-2.5 min-h-[38px] px-4 flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <ClipboardList className="w-4 h-4" aria-hidden="true" />
                       <span>Configure in Playing XI</span>
@@ -282,7 +282,7 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                       <button
                         type="button"
                         onClick={() => setShowReleaseModal(true)}
-                        className="w-full border border-[#EF4444] hover:bg-[#EF4444] text-white font-display-sans font-semibold text-xs py-2.5 px-4 flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full rounded-md border border-[#EF4444] hover:bg-[#EF4444] text-white font-display-sans font-semibold text-xs py-2.5 min-h-[38px] px-4 flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Release Player ({leagueRules.releaseRefundPct}% Refund)</span>
@@ -290,7 +290,7 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                     )}
                   </div>
                 ) : (
-                  <div className="p-3 bg-[#122645] border border-[#2A4166] text-xs space-y-1">
+                  <div className="p-3 rounded-md bg-[#122645] border border-[#2A4166] text-xs space-y-1">
                     <div className="flex items-center gap-1.5 text-[#D4AF37] font-semibold">
                       <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       <span>Released from Active Roster</span>
@@ -306,15 +306,15 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
         )}
 
         {showReleaseModal && assignment && leagueRules && (
-          <div className="fixed inset-0 z-50 bg-[#0B1B33]/75 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <div className="bg-white border border-[#0B1B33] w-full max-w-md shadow-2xl">
-              <div className="bg-[#0B1B33] text-white px-5 py-3.5 flex items-center justify-between">
-                <h3 className="font-editorial text-lg font-bold">Confirm Player Release</h3>
-                <button type="button" onClick={() => setShowReleaseModal(false)} className="text-slate-300 hover:text-white cursor-pointer">
+          <div className="fixed inset-0 z-50 bg-[#0B1B33]/75 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
+            <div className="bg-white border border-[#0B1B33] rounded-xl overflow-hidden w-full max-w-md shadow-2xl">
+              <div className="bg-[#0B1B33] text-white px-4 sm:px-5 py-3 flex items-center justify-between">
+                <h3 className="font-editorial text-base sm:text-lg font-bold">Confirm Player Release</h3>
+                <button type="button" onClick={() => setShowReleaseModal(false)} aria-label="Close modal" className="text-slate-300 hover:text-white p-1 rounded cursor-pointer">
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="p-5 space-y-4 text-xs">
+              <div className="p-4 sm:p-5 space-y-3.5 text-xs">
                 <p className="text-[#1A2333]">
                   Release <strong>{assignment.player.fullName}</strong> for{' '}
                   <strong>
@@ -331,14 +331,14 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                     type="text"
                     value={releaseReason}
                     onChange={(e) => setReleaseReason(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#CBD5E1] text-[#0B1B33]"
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-md text-[#0B1B33]"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t border-[#E2DDD3]">
                   <button
                     type="button"
                     onClick={() => setShowReleaseModal(false)}
-                    className="px-4 py-2 border border-[#CBD5E1] text-[#475569] font-semibold cursor-pointer"
+                    className="px-4 py-2 min-h-[38px] rounded-md border border-[#CBD5E1] text-[#475569] font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -346,7 +346,7 @@ export function FranchiseSquadDetailPage({ playerId }: { playerId: string }) {
                     type="button"
                     disabled={releasing}
                     onClick={() => void handleRelease()}
-                    className="px-4 py-2 bg-[#B91C1C] text-white font-bold cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 min-h-[38px] rounded-md bg-[#B91C1C] text-white font-bold cursor-pointer disabled:opacity-50"
                   >
                     {releasing ? 'Releasing...' : 'Confirm Release'}
                   </button>

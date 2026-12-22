@@ -27,7 +27,11 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useRouter } from '../lib/router.tsx';
 import { apiRequest } from '../lib/api.ts';
 import { formatAuctionMoney } from '../lib/auctionRules.ts';
-import type { FranchiseHeadquartersData, GameHubDashboardData } from '../types/domain.ts';
+import type {
+  CompetitiveRankProfile,
+  FranchiseHeadquartersData,
+  GameHubDashboardData,
+} from '../types/domain.ts';
 
 export function CareerPage() {
   const { player } = useAuth();
@@ -47,12 +51,12 @@ export function CareerPage() {
 
   return (
     <GameLayout title="Owner Career">
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-4 gap-2.5">
         {loading || !hub ? (
           <LoadingStateBlock label="Loading career dossier..." />
         ) : (
           <>
-            <EditorialCard dark className="shrink-0 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+            <EditorialCard dark className="shrink-0 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
               <div>
                 <p className="font-display-sans text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-bold">
                   Executive Standing
@@ -63,11 +67,11 @@ export function CareerPage() {
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="flex border border-[#243B61] bg-[#081529] p-0.5">
+                <div className="flex rounded-md border border-[#243B61] bg-[#081529] p-0.5">
                   <button
                     type="button"
                     onClick={() => setTab('overview')}
-                    className={`px-3 py-1.5 text-xs font-display-sans font-bold cursor-pointer ${
+                    className={`rounded-sm px-2.5 sm:px-3 min-h-[34px] text-xs font-display-sans font-bold cursor-pointer ${
                       tab === 'overview' ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300'
                     }`}
                   >
@@ -76,7 +80,7 @@ export function CareerPage() {
                   <button
                     type="button"
                     onClick={() => setTab('circuits')}
-                    className={`px-3 py-1.5 text-xs font-display-sans font-bold cursor-pointer ${
+                    className={`rounded-sm px-2.5 sm:px-3 min-h-[34px] text-xs font-display-sans font-bold cursor-pointer ${
                       tab === 'circuits' ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300'
                     }`}
                   >
@@ -87,8 +91,8 @@ export function CareerPage() {
             </EditorialCard>
 
             {tab === 'overview' ? (
-              <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
-                <div className="shrink-0 grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto lg:overflow-hidden hud-scroll">
+                <div className="shrink-0 grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
                   {[
                     { label: 'Career Level', val: `Lv. ${hub.careerSummary.level}` },
                     { label: 'Reputation', val: `${hub.careerSummary.reputation}` },
@@ -96,18 +100,18 @@ export function CareerPage() {
                     { label: 'Signings', val: `${hub.careerSummary.playersAcquiredTotal}` },
                     { label: 'Challenges', val: `${hub.careerSummary.challengesCompleted}` },
                   ].map((stat) => (
-                    <EditorialCard key={stat.label} className="p-3">
+                    <EditorialCard key={stat.label} className="p-2.5 sm:p-3">
                       <p className="text-[10px] font-display-sans uppercase tracking-wider text-[#475569]">
                         {stat.label}
                       </p>
-                      <p className="mt-1 font-display-sans font-bold text-xl text-[#0B1B33] tabular-nums">
+                      <p className="mt-0.5 font-display-sans font-bold text-lg sm:text-xl text-[#0B1B33] tabular-nums">
                         {stat.val}
                       </p>
                     </EditorialCard>
                   ))}
                 </div>
 
-                <EditorialCard dark className="flex-1 min-h-0 p-4 sm:p-6 flex flex-col justify-between overflow-y-auto hud-scroll">
+                <EditorialCard dark className="flex-1 min-h-0 p-3.5 sm:p-6 flex flex-col justify-between overflow-y-auto hud-scroll">
                   <div>
                     <div className="flex items-center justify-between gap-3 mb-2">
                       <span className="font-display-sans text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
@@ -117,7 +121,7 @@ export function CareerPage() {
                         {hub.careerSummary.xp} / {hub.careerSummary.xpGoal} XP
                       </span>
                     </div>
-                    <div className="w-full h-3 bg-[#081529] border border-[#243B61] overflow-hidden">
+                    <div className="w-full h-3 rounded-full bg-[#081529] border border-[#243B61] overflow-hidden">
                       <div
                         className="h-full bg-[#D4AF37]"
                         style={{ width: `${Math.max(4, hub.careerSummary.xpProgressPct)}%` }}
@@ -128,11 +132,11 @@ export function CareerPage() {
                     </p>
                   </div>
 
-                  <div className="pt-4 mt-4 border-t border-[#1F3352] flex flex-wrap gap-2.5">
+                  <div className="pt-3.5 mt-3.5 border-t border-[#1F3352] flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => navigate('/challenges')}
-                      className="inline-flex items-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 min-h-[42px] cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 min-h-[38px] sm:min-h-[42px] cursor-pointer"
                     >
                       <Trophy className="w-4 h-4" aria-hidden="true" />
                       <span>Challenge Arena</span>
@@ -140,15 +144,15 @@ export function CareerPage() {
                     <button
                       type="button"
                       onClick={() => navigate('/achievements')}
-                      className="inline-flex items-center gap-2 border border-white/30 hover:border-white text-white font-display-sans font-semibold text-xs px-4 min-h-[42px] cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-md border border-white/30 hover:border-white text-white font-display-sans font-semibold text-xs px-3.5 min-h-[38px] sm:min-h-[42px] cursor-pointer"
                     >
                       <Award className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
                       <span>Achievements</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/career-mode')}
-                      className="inline-flex items-center gap-2 bg-[#1E40AF] text-white font-display-sans font-semibold text-xs px-4 min-h-[42px] cursor-pointer"
+                      onClick={() => navigate('/career')}
+                      className="inline-flex items-center gap-2 rounded-md bg-[#1E40AF] text-white font-display-sans font-semibold text-xs px-3.5 min-h-[38px] sm:min-h-[42px] cursor-pointer"
                     >
                       <span>Open Franchise Career</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -163,7 +167,7 @@ export function CareerPage() {
                   return (
                     <div
                       key={lg.id}
-                      className={`border p-4 flex flex-col justify-between ${
+                      className={`border rounded-lg p-3.5 sm:p-4 flex flex-col justify-between ${
                         unlocked
                           ? 'bg-[#0B1B33] border-[#D4AF37] text-white'
                           : 'bg-white border-[#E2DDD3] text-[#1A2333]'
@@ -228,23 +232,23 @@ export function AchievementsPage() {
 
   return (
     <GameLayout title="Achievements">
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-4 gap-2.5">
         {loading || !hub ? (
           <LoadingStateBlock label="Evaluating owner honors..." />
         ) : (
           <>
-            <EditorialCard dark className="shrink-0 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <EditorialCard dark className="shrink-0 p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="font-display-sans text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-bold">
                   Executive Honors
                 </p>
-                <h1 className="font-editorial text-lg font-bold text-white">
+                <h1 className="font-editorial text-base sm:text-lg font-bold text-white">
                   {unlockedCount} / {hub.achievements.length} Milestones Unlocked
                 </h1>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex border border-[#243B61] bg-[#081529] p-0.5 overflow-x-auto">
+                <div className="inline-flex rounded-md border border-[#243B61] bg-[#081529] p-0.5 overflow-x-auto max-w-full">
                   {(['All', 'Ownership', 'Auctions', 'Challenges', 'Progression'] as const).map((cat) => (
                     <button
                       key={cat}
@@ -253,7 +257,7 @@ export function AchievementsPage() {
                         setFilter(cat);
                         setPage(1);
                       }}
-                      className={`px-2.5 py-1 text-[11px] font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
+                      className={`rounded-sm px-2.5 py-1 min-h-[30px] text-[11px] font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
                         filter === cat ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300'
                       }`}
                     >
@@ -262,7 +266,7 @@ export function AchievementsPage() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 border border-[#243B61] bg-[#122645] px-1.5 py-1">
+                <div className="flex items-center gap-1 rounded-md border border-[#243B61] bg-[#122645] px-1.5 py-1">
                   <button
                     type="button"
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -465,6 +469,13 @@ export function ProfilePage() {
   const { player } = useAuth();
   const { navigate } = useRouter();
   const [showSetup, setShowSetup] = useState(false);
+  const [rankProfile, setRankProfile] = useState<CompetitiveRankProfile | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ profile: CompetitiveRankProfile }>('/api/competitive/rank')
+      .then((res) => setRankProfile(res.profile))
+      .catch(() => {});
+  }, []);
 
   if (!player) return null;
 
@@ -478,9 +489,9 @@ export function ProfilePage() {
         />
       )}
 
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4">
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-3 overflow-hidden">
-          <EditorialCard dark className="lg:col-span-7 [@media(max-height:500px)]:col-span-7 min-h-0 p-4 sm:p-6 flex flex-col justify-between overflow-y-auto hud-scroll">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-4">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-2.5 sm:gap-3 overflow-y-auto lg:overflow-hidden hud-scroll">
+          <EditorialCard dark className="lg:col-span-7 [@media(max-height:500px)]:col-span-7 min-h-0 p-3.5 sm:p-6 flex flex-col justify-between overflow-y-auto hud-scroll">
             <div>
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 bg-[#1E40AF] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] shrink-0">
@@ -488,7 +499,7 @@ export function ProfilePage() {
                 </div>
                 <div className="min-w-0">
                   <p className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
-                    Franchise Executive
+                    1 · Owner Profile Standing
                   </p>
                   <h1 className="font-editorial text-xl sm:text-2xl font-bold text-white truncate">
                     {player.displayName}
@@ -499,7 +510,7 @@ export function ProfilePage() {
 
               <dl className="mt-4 grid grid-cols-2 gap-3 text-xs sm:text-sm border-t border-[#1F3352] pt-4">
                 <div>
-                  <dt className="text-[11px] text-slate-400">Franchise</dt>
+                  <dt className="text-[11px] text-slate-400">Franchise Identity</dt>
                   <dd className="font-display-sans font-semibold text-white mt-0.5 truncate">
                     {player.franchiseName || 'Not Configured'}
                   </dd>
@@ -511,13 +522,13 @@ export function ProfilePage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-slate-400">Career Level</dt>
+                  <dt className="text-[11px] text-slate-400">Owner Profile Level</dt>
                   <dd className="font-display-sans font-bold text-[#D4AF37] mt-0.5 tabular-nums">
                     Level {player.careerLevel} ({player.careerXp} XP)
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-slate-400">Reputation</dt>
+                  <dt className="text-[11px] text-slate-400">Owner Reputation</dt>
                   <dd className="font-display-sans font-bold text-[#16A34A] mt-0.5 tabular-nums">
                     {player.reputationPoints} Points
                   </dd>
@@ -531,11 +542,11 @@ export function ProfilePage() {
               )}
             </div>
 
-            <div className="mt-4 pt-4 border-t border-[#1F3352] flex flex-wrap gap-2.5">
+            <div className="mt-4 pt-3.5 border-t border-[#1F3352] flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => navigate('/settings')}
-                className="inline-flex items-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 min-h-[40px] cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 min-h-[38px] sm:min-h-[40px] cursor-pointer"
               >
                 <UserCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>Settings &amp; Preferences</span>
@@ -543,7 +554,7 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={() => setShowSetup(true)}
-                className="inline-flex items-center gap-2 border border-white/30 hover:border-white text-white font-display-sans font-semibold text-xs px-4 min-h-[40px] cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-md border border-white/30 hover:border-white text-white font-display-sans font-semibold text-xs px-3.5 min-h-[38px] sm:min-h-[40px] cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
                 <span>Club Onboarding</span>
@@ -551,19 +562,47 @@ export function ProfilePage() {
             </div>
           </EditorialCard>
 
-          <EditorialCard className="lg:col-span-5 [@media(max-height:500px)]:col-span-5 min-h-0 flex flex-col p-4 sm:p-5 overflow-hidden">
-            <div className="shrink-0 pb-2.5 border-b border-[#E2DDD3]">
+          <EditorialCard className="lg:col-span-5 [@media(max-height:500px)]:col-span-5 min-h-0 flex flex-col p-3.5 sm:p-5 overflow-hidden">
+            <div className="shrink-0 pb-2 border-b border-[#E2DDD3]">
               <p className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#1E40AF]">
-                Quick Links
+                2 · Online Competitive Rank
               </p>
-              <h2 className="font-editorial text-lg font-bold text-[#0B1B33]">Executive Shortcuts</h2>
+              <h2 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
+                {rankProfile
+                  ? `${rankProfile.rankTier} ${rankProfile.division} · ${rankProfile.rankedRating} MMR`
+                  : 'Loading Rank Tier...'}
+              </h2>
+              {rankProfile && (
+                <p className="text-[11px] font-mono text-[#475569] tabular-nums mt-0.5">
+                  {rankProfile.seasonCode} · {rankProfile.rankedWins}W-{rankProfile.rankedLosses}L · Streak{' '}
+                  {rankProfile.winStreak} · Peak {rankProfile.peakRating}
+                </p>
+              )}
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto hud-scroll pt-3 space-y-2">
+            <div className="flex-1 min-h-0 overflow-y-auto hud-scroll pt-2.5 space-y-2">
+              <div className="p-2.5 bg-[#F8F6F0] border border-[#E2DDD3] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#B45309]">
+                    3 · Franchise Career &amp; Legacy
+                  </p>
+                  <p className="text-xs font-semibold text-[#0B1B33] truncate">
+                    Multi-Season Saves, Trophies &amp; Retentions
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/career')}
+                  className="bg-[#0B1B33] text-[#D4AF37] font-display-sans font-bold text-[11px] px-2.5 py-1.5 rounded cursor-pointer shrink-0"
+                >
+                  Open
+                </button>
+              </div>
+
               {[
-                { label: 'Franchise Headquarters', to: '/franchise', icon: Globe2 },
-                { label: 'Squad Roster & Medical', to: '/franchise/squad', icon: Award },
-                { label: 'Analytics & Records', to: '/analytics', icon: BarChart2 },
-                { label: 'Career Progression', to: '/career', icon: Trophy },
+                { label: 'Ranked Leaderboards', to: '/analytics', icon: BarChart2 },
+                { label: 'Official Online Leagues', to: '/leagues', icon: Globe2 },
+                { label: 'Franchise Headquarters', to: '/franchise', icon: Award },
+                { label: 'Squad Roster & Medical', to: '/franchise/squad', icon: Trophy },
               ].map((link) => {
                 const Icon = link.icon;
                 return (
@@ -571,7 +610,7 @@ export function ProfilePage() {
                     key={link.to}
                     type="button"
                     onClick={() => navigate(link.to)}
-                    className="w-full flex items-center justify-between border border-[#E2DDD3] hover:border-[#0B1B33] bg-[#F8F6F0] px-3.5 min-h-[44px] text-xs font-display-sans font-semibold text-[#0B1B33] cursor-pointer"
+                    className="w-full flex items-center justify-between rounded-md border border-[#E2DDD3] hover:border-[#0B1B33] bg-[#F8F6F0] px-3 min-h-[38px] text-xs font-display-sans font-semibold text-[#0B1B33] cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
                       <Icon className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />

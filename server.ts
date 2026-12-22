@@ -3,7 +3,6 @@ import http from 'node:http';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import fs from 'node:fs';
-import { createServer as createViteServer } from 'vite';
 import {
   arenaStore,
   getPersistenceMode,
@@ -21,6 +20,10 @@ import { matchSimulationEngine } from './server/matchSimulationEngine.ts';
 import { tournamentStore } from './server/tournamentStore.ts';
 import { careerStore } from './server/careerStore.ts';
 import { phase09Store } from './server/phase09Store.ts';
+import { competitiveRankStore } from './server/competitiveRankStore.ts';
+import { onlineLeagueStore } from './server/onlineLeagueStore.ts';
+import { socialOnlineStore } from './server/socialOnlineStore.ts';
+import { attachLobbyWebSocketServer } from './server/lobbyWs.ts';
 import { generateSamplePlayerCsv } from './src/lib/csvUtils.ts';
 import { PLAYER_ROLES } from './src/lib/ratingsEngine.ts';
 import type {
@@ -29,13 +32,18 @@ import type {
   AiDifficulty,
   AuctionPacingPreset,
   AuditSeverity,
+  CompetitionMode,
   CricketFormat,
   FranchiseFacilityKey,
   GamePauseStateRecord,
   MatchPresentationMode,
+  OnlineLeagueStatus,
   PlayerPublicationStatus,
+  PlayerReportCategory,
+  PlayerReportStatus,
   PlayerRole,
   RoleRatingWeights,
+  RoomVisibility,
   TournamentFormat,
   TournamentTieBreaker,
   TrainingFocusKey,
@@ -183,6 +191,37 @@ function isValidEmail(email: unknown): email is string {
   return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && email.length <= 160;
 }
 
+const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function createAuthRateLimiter(routeKey: string, maxRequests = 12, windowMs = 60_000) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    if (authRateBuckets.size > 2000) {
+      for (const [k, entry] of authRateBuckets.entries()) {
+        if (entry.resetAt <= now) authRateBuckets.delete(k);
+      }
+    }
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${routeKey}:${clientIp}`;
+    const existing = authRateBuckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      authRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (existing.count >= maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: `Too many authentication attempts. Please wait ${retryAfterSec}s before trying again.`,
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -192,8 +231,18 @@ async function startServer() {
   app.use('/api', verifyMutationCsrf);
 
   // --------------------------------------------------------------------------
-  // PUBLIC PLATFORM INFO
+  // HEALTH & PUBLIC PLATFORM INFO
   // --------------------------------------------------------------------------
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      status: 'healthy',
+      persistenceMode: getPersistenceMode(),
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/platform/status', (_req, res) => {
     res.json({
       persistenceMode: getPersistenceMode(),
@@ -220,7 +269,7 @@ async function startServer() {
     res.json({ authenticated: true, user: player, persistenceMode: getPersistenceMode() });
   });
 
-  app.post('/api/auth/register', (req, res) => {
+  app.post('/api/auth/register', createAuthRateLimiter('register', 12, 60_000), (req, res) => {
     const { email, password, displayName, franchiseName, franchiseCity, preferredRegion } = req.body ?? {};
 
     if (!isValidEmail(email)) {
@@ -261,7 +310,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', createAuthRateLimiter('player_login', 12, 60_000), (req, res) => {
     const { email, password } = req.body ?? {};
     if (!isValidEmail(email) || typeof password !== 'string' || password.length === 0) {
       res.status(400).json({ error: 'Email and password are required.' });
@@ -293,7 +342,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/auth/reset-password', (req, res) => {
+  app.post('/api/auth/reset-password', createAuthRateLimiter('reset_password', 8, 60_000), (req, res) => {
     const { email } = req.body ?? {};
     if (!isValidEmail(email)) {
       res.status(400).json({ error: 'Enter a valid email address.' });
@@ -416,7 +465,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/auth/login', (req, res) => {
+  app.post('/api/admin/auth/login', createAuthRateLimiter('admin_login', 10, 60_000), (req, res) => {
     const { email, password } = req.body ?? {};
     if (!isValidEmail(email) || typeof password !== 'string' || password.length === 0) {
       res.status(400).json({ error: 'Administrator email and password are required.' });
@@ -1380,14 +1429,25 @@ async function startServer() {
         : undefined;
 
     try {
+      const visibility: RoomVisibility =
+        body.visibility === 'public'
+          ? 'public'
+          : body.visibility === 'friends'
+            ? 'friends'
+            : 'private';
+      const competitionMode: CompetitionMode | undefined =
+        body.competitionMode === 'online_ranked' || body.competitionMode === 'online_casual'
+          ? body.competitionMode
+          : undefined;
+
       const room = auctionEngine.createMultiplayerRoom(req.player!, {
         title: typeof body.title === 'string' ? body.title : undefined,
-        leagueCode: typeof body.leagueCode === 'string' && body.leagueCode ? body.leagueCode : 'IND',
-        seasonLabel: typeof body.seasonLabel === 'string' ? body.seasonLabel : 'Season I',
+        leagueCode: typeof body.leagueCode === 'string' && body.leagueCode ? body.leagueCode : 'IPL',
+        seasonLabel: typeof body.seasonLabel === 'string' ? body.seasonLabel : 'Online Season 01',
         auctionFormat: body.auctionFormat === 'mega' || body.auctionFormat === 'custom' ? body.auctionFormat : 'mini',
-        visibility: body.visibility === 'public' ? 'public' : 'private',
+        visibility,
         maxHumanPlayers: typeof body.maxHumanPlayers === 'number' ? body.maxHumanPlayers : 4,
-        allowAiBackfill: body.allowAiBackfill !== false,
+        allowAiBackfill: body.allowAiBackfill === true,
         aiDifficulty:
           body.aiDifficulty === 'Easy' || body.aiDifficulty === 'Hard' || body.aiDifficulty === 'Expert'
             ? body.aiDifficulty
@@ -1399,6 +1459,8 @@ async function startServer() {
         customStartingPurse: typeof body.customStartingPurse === 'number' ? body.customStartingPurse : undefined,
         customMaxSquad: typeof body.customMaxSquad === 'number' ? body.customMaxSquad : undefined,
         customMaxOverseas: typeof body.customMaxOverseas === 'number' ? body.customMaxOverseas : undefined,
+        competitionMode,
+        onlineLeagueSeasonId: typeof body.onlineLeagueSeasonId === 'string' ? body.onlineLeagueSeasonId : null,
       });
       res.status(201).json({ room });
     } catch (err) {
@@ -2043,10 +2105,23 @@ async function startServer() {
     requireAdminAuth,
     requireAdminPermission('announcements.manage'),
     (_req: AuthedAdminRequest, res) => {
+      const { items: publishedPlayers } = playerStore.queryPublicPlayers({
+        category: 'all',
+        page: 1,
+        pageSize: 60,
+      });
       res.json({
         homeConfig: gameHubStore.getHomeConfig(),
         events: gameHubStore.listEvents(true),
         challenges: auctionEngine.listChallenges(true),
+        availablePlayers: publishedPlayers.map((p) => ({
+          id: p.id,
+          fullName: p.fullName,
+          nationality: p.nationality,
+          primaryRole: p.primaryRole,
+          overallRating: p.ratings.overallRating,
+          tier: p.market.playerTier,
+        })),
       });
     },
   );
@@ -2056,7 +2131,38 @@ async function startServer() {
     requireAdminAuth,
     requireAdminPermission('announcements.manage'),
     (req: AuthedAdminRequest, res) => {
-      const updated = gameHubStore.updateHomeConfig(req.body ?? {}, req.admin!.email);
+      const body = req.body ?? {};
+      const validLobbyModes = new Set([
+        'career',
+        'auction',
+        'tournament',
+        'multiplayer',
+        'challenge',
+        'custom',
+        'franchise',
+        'records',
+      ]);
+      const sanitizedPatch = { ...body };
+      if (Array.isArray(body.featuredPlayerIds)) {
+        sanitizedPatch.featuredPlayerIds = body.featuredPlayerIds
+          .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+          .slice(0, 6);
+      }
+      if (Array.isArray(body.visibleLobbyModes)) {
+        const filtered = body.visibleLobbyModes.filter(
+          (m: unknown): m is string => typeof m === 'string' && validLobbyModes.has(m),
+        );
+        if (filtered.length > 0) {
+          sanitizedPatch.visibleLobbyModes = filtered;
+        }
+      }
+      if (typeof body.heroBackdropUrl === 'string') {
+        const trimmed = body.heroBackdropUrl.trim();
+        sanitizedPatch.heroBackdropUrl = trimmed.startsWith('/src/assets/images/')
+          ? trimmed
+          : '/src/assets/images/hero_stadium_twilight_1797259581759.jpg';
+      }
+      const updated = gameHubStore.updateHomeConfig(sanitizedPatch, req.admin!.email);
       arenaStore.recordAudit({
         actorAdminId: req.admin!.id,
         actorEmail: req.admin!.email,
@@ -2065,8 +2171,11 @@ async function startServer() {
         targetType: 'game_home_config',
         targetId: 'default',
         severity: 'info',
-        summary: 'Updated Main Game Hub home hero, announcement, and featured mode layout.',
-        metadata: { featuredChallengeId: updated.featuredChallengeId },
+        summary: 'Updated Main Game Hub home hero, featured players, mode visibility, and promo layout.',
+        metadata: {
+          featuredChallengeId: updated.featuredChallengeId,
+          featuredPlayersCount: updated.featuredPlayerIds?.length ?? 0,
+        },
       });
       res.json({ homeConfig: updated });
     },
@@ -2609,12 +2718,20 @@ async function startServer() {
   });
 
   app.get('/api/tournaments/:id', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
-    const tournament = tournamentStore.getTournament(String(req.params.id), req.player!.id);
-    if (!tournament) {
-      res.status(404).json({ error: 'Tournament not found.' });
-      return;
+    try {
+      const tournament = tournamentStore.getTournament(String(req.params.id), req.player!.id);
+      if (!tournament) {
+        res.status(404).json({ error: 'Tournament not found.' });
+        return;
+      }
+      res.json({ tournament });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'TOURNAMENT_FORBIDDEN') {
+        res.status(403).json({ error: 'You do not have access to this private tournament.' });
+        return;
+      }
+      res.status(400).json({ error: 'Unable to load tournament.' });
     }
-    res.json({ tournament });
   });
 
   app.post('/api/tournaments/:id/enroll', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
@@ -2625,6 +2742,10 @@ async function startServer() {
       const code = err instanceof Error ? err.message : '';
       if (code === 'TOURNAMENT_NOT_FOUND') {
         res.status(404).json({ error: 'Tournament not found.' });
+        return;
+      }
+      if (code === 'TOURNAMENT_FORBIDDEN') {
+        res.status(403).json({ error: 'You do not have permission to enroll in this tournament.' });
         return;
       }
       res.status(409).json({
@@ -2643,18 +2764,30 @@ async function startServer() {
         res.status(404).json({ error: 'Tournament not found.' });
         return;
       }
+      if (code === 'TOURNAMENT_FORBIDDEN' || code === 'MATCH_FORBIDDEN') {
+        res.status(403).json({ error: 'You do not have permission to control this tournament.' });
+        return;
+      }
       res.status(400).json({ error: 'No pending fixtures remain in this tournament.' });
     }
   });
 
   app.get('/api/matches/:matchId', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
-    const match = tournamentStore.getMatchCenterState(String(req.params.matchId), req.player!);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
+    try {
+      const match = tournamentStore.getMatchCenterState(String(req.params.matchId), req.player!);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      const tournament = tournamentStore.getTournament(match.tournamentId, req.player!.id);
+      res.json({ match, tournament });
+    } catch (err) {
+      if (err instanceof Error && (err.message === 'MATCH_FORBIDDEN' || err.message === 'TOURNAMENT_FORBIDDEN')) {
+        res.status(403).json({ error: 'You do not have access to this private match.' });
+        return;
+      }
+      res.status(400).json({ error: 'Unable to load match center.' });
     }
-    const tournament = tournamentStore.getTournament(match.tournamentId, req.player!.id);
-    res.json({ match, tournament });
   });
 
   app.post('/api/matches/:matchId/simulate', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
@@ -2683,6 +2816,10 @@ async function startServer() {
       const code = err instanceof Error ? err.message : '';
       if (code === 'MATCH_NOT_FOUND') {
         res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      if (code === 'MATCH_FORBIDDEN' || code === 'TOURNAMENT_FORBIDDEN') {
+        res.status(403).json({ error: 'You do not have permission to control this match.' });
         return;
       }
       if (code === 'MATCH_ALREADY_LOCKED') {
@@ -3603,15 +3740,397 @@ async function startServer() {
   );
 
   // --------------------------------------------------------------------------
+  // ONLINE-FIRST MULTIPLAYER: COMPETITIVE RANK, OFFICIAL LEAGUES & SOCIAL
+  // --------------------------------------------------------------------------
+  const socialActionLimiter = createAuthRateLimiter('social_action', 30, 60_000);
+
+  // Competitive Rank & Seasonal Leaderboards
+  app.get('/api/competitive/rank', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    res.json({
+      profile: competitiveRankStore.getSnapshot(req.player!.id),
+      season: competitiveRankStore.getCurrentSeasonInfo(),
+    });
+  });
+
+  app.get('/api/competitive/leaderboard', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit ?? 50)));
+    const onlineIds = socialOnlineStore.getOnlineUserIds();
+    const leaderboard = competitiveRankStore.getLeaderboard({
+      users: arenaStore.listPlayers(),
+      onlineUserIds: onlineIds,
+      limit,
+    });
+    res.json({
+      season: competitiveRankStore.getCurrentSeasonInfo(),
+      entries: leaderboard,
+      myRank: leaderboard.find((e) => e.userId === req.player!.id) ?? null,
+    });
+  });
+
+  app.post(
+    '/api/admin/competitive/season-reset',
+    requireAdminAuth,
+    requireAdminPermission('leagues.manage'),
+    (req: AuthedAdminRequest, res) => {
+      const nextSeasonLabel = typeof req.body?.nextSeasonLabel === 'string' ? req.body.nextSeasonLabel : undefined;
+      const result = competitiveRankStore.startNewRankedSeason(nextSeasonLabel);
+      arenaStore.recordAudit({
+        actorAdminId: req.admin!.id,
+        actorEmail: req.admin!.email,
+        actorRole: req.admin!.roleName,
+        action: 'RANKED_SEASON_RESET',
+        targetType: 'competitive_season',
+        targetId: result.newSeasonCode,
+        severity: 'warning',
+        summary: `Rotated ranked season from ${result.previousSeasonCode} to ${result.newSeasonCode} (${result.archivedProfilesCount} owner profiles archived; Career Legacy & Owner Levels preserved).`,
+        metadata: {
+          previousSeasonCode: result.previousSeasonCode,
+          newSeasonCode: result.newSeasonCode,
+        },
+      });
+      res.json(result);
+    },
+  );
+
+  // Official Online Leagues (IPL, WPL, PSL, BBL, SA20, CPL, ILT20, THE_HUNDRED, BPL, LPL, MLC + Custom)
+  app.get('/api/leagues/online', requirePlayerAuth, (_req: AuthedPlayerRequest, res) => {
+    res.json({ leagues: onlineLeagueStore.listLeagues() });
+  });
+
+  app.post('/api/leagues/online/:code/register', requirePlayerAuth, socialActionLimiter, (req: AuthedPlayerRequest, res) => {
+    try {
+      const result = onlineLeagueStore.registerOwner(String(req.params.code), req.player!);
+      res.json(result);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : String(err);
+      const map: Record<string, { status: number; error: string }> = {
+        LEAGUE_NOT_FOUND: { status: 404, error: 'Official online league not found.' },
+        LEAGUE_SCHEDULED: {
+          status: 409,
+          error: 'This online league is scheduled for an upcoming registration window and is not yet open.',
+        },
+        LEAGUE_UNAVAILABLE: {
+          status: 409,
+          error: 'This online league is currently unavailable. Online leagues never substitute offline AI tournaments.',
+        },
+        LEAGUE_IN_PLAYOFFS: { status: 409, error: 'Registration is closed because this league is in playoffs.' },
+        LEAGUE_CAPACITY_FULL: { status: 409, error: 'All franchise slots in this online league are filled.' },
+      };
+      const mapped = map[code] ?? { status: 400, error: code };
+      res.status(mapped.status).json({ error: mapped.error, code });
+    }
+  });
+
+  app.get(
+    '/api/admin/leagues/online',
+    requireAdminAuth,
+    requireAdminPermission('leagues.manage'),
+    (_req: AuthedAdminRequest, res) => {
+      res.json({ leagues: onlineLeagueStore.listLeagues() });
+    },
+  );
+
+  app.post(
+    '/api/admin/leagues/online',
+    requireAdminAuth,
+    requireAdminPermission('leagues.manage'),
+    (req: AuthedAdminRequest, res) => {
+      try {
+        const b = req.body ?? {};
+        if (!b.code || !b.name) {
+          res.status(400).json({ error: 'League code and name are required.' });
+          return;
+        }
+        const created = onlineLeagueStore.adminCreateCustomLeague(
+          {
+            code: String(b.code),
+            name: String(b.name),
+            shortName: typeof b.shortName === 'string' ? b.shortName : undefined,
+            countryOrRegion: typeof b.countryOrRegion === 'string' ? b.countryOrRegion : 'International',
+            cricketFormat: b.cricketFormat === 'T10' ? 'T10' : 'T20',
+            seasonLabel: typeof b.seasonLabel === 'string' ? b.seasonLabel : undefined,
+            isRanked: b.isRanked !== false,
+            purseAmount: typeof b.purseAmount === 'number' ? b.purseAmount : undefined,
+            minSquadSize: typeof b.minSquadSize === 'number' ? b.minSquadSize : undefined,
+            maxSquadSize: typeof b.maxSquadSize === 'number' ? b.maxSquadSize : undefined,
+            maxOverseas: typeof b.maxOverseas === 'number' ? b.maxOverseas : undefined,
+            maxFranchises: typeof b.maxFranchises === 'number' ? b.maxFranchises : undefined,
+            minHumanOwners: typeof b.minHumanOwners === 'number' ? b.minHumanOwners : undefined,
+            description: typeof b.description === 'string' ? b.description : undefined,
+          },
+          req.admin!,
+        );
+        res.status(201).json({ league: created });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        res.status(400).json({
+          error:
+            msg === 'LEAGUE_CODE_INVALID_OR_EXISTS'
+              ? 'League code is invalid or already exists.'
+              : msg,
+        });
+      }
+    },
+  );
+
+  app.patch(
+    '/api/admin/leagues/online/:code',
+    requireAdminAuth,
+    requireAdminPermission('leagues.manage'),
+    (req: AuthedAdminRequest, res) => {
+      try {
+        const b = req.body ?? {};
+        const validStatuses: OnlineLeagueStatus[] = [
+          'registration_open',
+          'active',
+          'playoffs',
+          'scheduled',
+          'unavailable',
+        ];
+        const statusPatch = validStatuses.includes(b.status) ? (b.status as OnlineLeagueStatus) : undefined;
+        const league = onlineLeagueStore.adminUpdateLeague(
+          String(req.params.code),
+          {
+            name: typeof b.name === 'string' ? b.name : undefined,
+            status: statusPatch,
+            seasonLabel: typeof b.seasonLabel === 'string' ? b.seasonLabel : undefined,
+            seasonCode: typeof b.seasonCode === 'string' ? b.seasonCode : undefined,
+            isRanked: typeof b.isRanked === 'boolean' ? b.isRanked : undefined,
+            minHumanOwners: typeof b.minHumanOwners === 'number' ? b.minHumanOwners : undefined,
+            maxFranchises: typeof b.maxFranchises === 'number' ? b.maxFranchises : undefined,
+            purseAmount: typeof b.purseAmount === 'number' ? b.purseAmount : undefined,
+            minSquadSize: typeof b.minSquadSize === 'number' ? b.minSquadSize : undefined,
+            maxSquadSize: typeof b.maxSquadSize === 'number' ? b.maxSquadSize : undefined,
+            maxOverseas: typeof b.maxOverseas === 'number' ? b.maxOverseas : undefined,
+            unavailableReason:
+              b.unavailableReason === null || typeof b.unavailableReason === 'string'
+                ? b.unavailableReason
+                : undefined,
+            description: typeof b.description === 'string' ? b.description : undefined,
+          },
+          req.admin!,
+        );
+        res.json({ league });
+      } catch (err) {
+        res.status(404).json({ error: err instanceof Error ? err.message : 'League not found.' });
+      }
+    },
+  );
+
+  app.post(
+    '/api/admin/leagues/online/:code/launch-tournament',
+    requireAdminAuth,
+    requireAdminPermission('leagues.manage'),
+    (req: AuthedAdminRequest, res) => {
+      try {
+        const league = onlineLeagueStore.launchOnlineLeagueTournament(String(req.params.code), req.admin!);
+        res.json({ league });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : String(err);
+        const msg =
+          code === 'MIN_HUMAN_OWNERS_NOT_MET'
+            ? 'Not enough human franchise owners registered yet to launch this ranked league.'
+            : code === 'NO_REGISTERED_OWNERS'
+              ? 'No franchise owners have registered for this league yet.'
+              : code;
+        res.status(400).json({ error: msg });
+      }
+    },
+  );
+
+  // Social: Online Presence, Friends, Direct Invitations, Matchmaking Queue & Player Reporting
+  app.get('/api/social/overview', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    socialOnlineStore.heartbeatUser(req.player!.id);
+    const { friends, incomingRequests, outgoingRequests } = socialOnlineStore.listFriendsAndRequests(req.player!.id);
+    const { incoming: incomingInvites, outgoing: outgoingInvites } = socialOnlineStore.listMyInvites(req.player!.id);
+    const onlineOwners = socialOnlineStore.listOnlineOwners(req.player!.id);
+    const matchmakingTicket = socialOnlineStore.getMyMatchmakingTicket(req.player!.id);
+
+    res.json({
+      summary: socialOnlineStore.getPresenceSummaryForUser(req.player!.id),
+      onlineOwners,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      incomingInvites,
+      outgoingInvites,
+      matchmakingTicket,
+    });
+  });
+
+  app.get('/api/social/owners/search', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const owners = arenaStore.searchPublicOwners(q, req.player!.id).map((o) => ({
+      ...o,
+      rankTier: competitiveRankStore.getSnapshot(o.userId).rankTier,
+      rankedRating: competitiveRankStore.getSnapshot(o.userId).rankedRating,
+      onlineStatus: socialOnlineStore.getUserPresence(o.userId).status,
+    }));
+    res.json({ owners });
+  });
+
+  app.post('/api/social/friends/request', requirePlayerAuth, socialActionLimiter, (req: AuthedPlayerRequest, res) => {
+    try {
+      const targetUserId = String(req.body?.recipientUserId ?? '');
+      const relation = socialOnlineStore.sendFriendRequest(req.player!, targetUserId);
+      res.status(201).json({ relation });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : String(err);
+      const map: Record<string, string> = {
+        INVALID_FRIEND_TARGET: 'Choose another owner to add as a friend.',
+        TARGET_USER_NOT_FOUND: 'Target franchise owner account was not found.',
+        ALREADY_FRIENDS: 'You are already connected as friends.',
+        FRIEND_REQUEST_ALREADY_SENT: 'A friend request is already pending with this owner.',
+      };
+      res.status(400).json({ error: map[code] ?? code });
+    }
+  });
+
+  app.post('/api/social/friends/:id/respond', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    try {
+      const accept = Boolean(req.body?.accept);
+      const relation = socialOnlineStore.respondFriendRequest(req.player!, String(req.params.id), accept);
+      res.json({ relation });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to respond to friend request.' });
+    }
+  });
+
+  app.delete('/api/social/friends/:peerUserId', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    const removed = socialOnlineStore.removeFriend(req.player!.id, String(req.params.peerUserId));
+    res.json({ removed });
+  });
+
+  app.post('/api/social/invites', requirePlayerAuth, socialActionLimiter, (req: AuthedPlayerRequest, res) => {
+    try {
+      const b = req.body ?? {};
+      const inviteType =
+        b.type === 'online_league' || b.type === 'tournament' ? b.type : ('auction_room' as const);
+      const invite = socialOnlineStore.sendInvite(req.player!, {
+        recipientUserId: String(b.recipientUserId ?? ''),
+        type: inviteType,
+        targetId: String(b.targetId ?? ''),
+        targetCode: typeof b.targetCode === 'string' ? b.targetCode : null,
+        targetTitle: String(b.targetTitle ?? 'Multiplayer Session'),
+        leagueCode: typeof b.leagueCode === 'string' ? b.leagueCode : 'IPL',
+        competitionMode:
+          b.competitionMode === 'online_casual' ? 'online_casual' : 'online_ranked',
+        message: typeof b.message === 'string' ? b.message : undefined,
+      });
+      res.status(201).json({ invite });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to send invitation.' });
+    }
+  });
+
+  app.post('/api/social/invites/:id/respond', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    try {
+      const accept = Boolean(req.body?.accept);
+      const result = socialOnlineStore.respondInvite(req.player!, String(req.params.id), accept);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : translateAuctionError(err) });
+    }
+  });
+
+  app.post('/api/social/matchmaking/join', requirePlayerAuth, socialActionLimiter, (req: AuthedPlayerRequest, res) => {
+    const b = req.body ?? {};
+    const queueType =
+      b.queueType === 'casual_auction' || b.queueType === 'ranked_league'
+        ? b.queueType
+        : ('ranked_auction' as const);
+    const ticket = socialOnlineStore.joinMatchmaking(req.player!, {
+      queueType,
+      leagueCode: typeof b.leagueCode === 'string' ? b.leagueCode : 'IPL',
+      auctionFormat: b.auctionFormat === 'mega' || b.auctionFormat === 'custom' ? b.auctionFormat : 'mini',
+    });
+    res.json({ ticket });
+  });
+
+  app.post('/api/social/matchmaking/leave', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    const ticket = socialOnlineStore.leaveMatchmaking(req.player!.id);
+    res.json({ ticket });
+  });
+
+  app.post('/api/social/reports', requirePlayerAuth, socialActionLimiter, (req: AuthedPlayerRequest, res) => {
+    try {
+      const b = req.body ?? {};
+      const validCategories: PlayerReportCategory[] = [
+        'collusion',
+        'harassment',
+        'match_manipulation',
+        'impersonation',
+        'bug_abuse',
+      ];
+      const category: PlayerReportCategory = validCategories.includes(b.category) ? b.category : 'collusion';
+      const contextType =
+        b.contextType === 'auction' || b.contextType === 'tournament' || b.contextType === 'profile'
+          ? b.contextType
+          : 'lobby';
+      const report = socialOnlineStore.submitReport(req.player!, {
+        reportedUserId: String(b.reportedUserId ?? ''),
+        category,
+        contextType,
+        contextId: typeof b.contextId === 'string' ? b.contextId : null,
+        reason: String(b.reason ?? ''),
+      });
+      res.status(201).json({ report });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : String(err);
+      const msg =
+        code === 'REPORT_REASON_TOO_SHORT'
+          ? 'Please provide at least 8 characters describing the issue.'
+          : code === 'INVALID_REPORT_TARGET'
+            ? 'Select a valid franchise owner to report.'
+            : code;
+      res.status(400).json({ error: msg });
+    }
+  });
+
+  app.get(
+    '/api/admin/moderation/reports',
+    requireAdminAuth,
+    requireAdminPermission('users.manage'),
+    (req: AuthedAdminRequest, res) => {
+      const status = typeof req.query.status === 'string' ? (req.query.status as PlayerReportStatus) : undefined;
+      res.json({ reports: socialOnlineStore.listReportsForAdmin(status) });
+    },
+  );
+
+  app.patch(
+    '/api/admin/moderation/reports/:id',
+    requireAdminAuth,
+    requireAdminPermission('users.manage'),
+    (req: AuthedAdminRequest, res) => {
+      const b = req.body ?? {};
+      const validStatuses: PlayerReportStatus[] = ['open', 'under_review', 'resolved', 'dismissed'];
+      const status: PlayerReportStatus = validStatuses.includes(b.status) ? b.status : 'resolved';
+      const updated = socialOnlineStore.resolveReport(
+        String(req.params.id),
+        status,
+        typeof b.note === 'string' ? b.note : '',
+        req.admin!,
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Report not found.' });
+        return;
+      }
+      res.json({ report: updated });
+    },
+  );
+
+  // --------------------------------------------------------------------------
   // VITE DEV MIDDLEWARE / PRODUCTION STATIC HANDLER
   // --------------------------------------------------------------------------
-  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist/index.html'));
+  const isProd =
+    process.env.NODE_ENV !== 'development' && fs.existsSync(path.resolve('dist/index.html'));
   if (isProd) {
     app.use(express.static(path.resolve('dist')));
     app.get('/{*splat}', (_req, res) => {
       res.sendFile(path.resolve('dist/index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -3619,8 +4138,50 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
+  // --------------------------------------------------------------------------
+  // GLOBAL SANITIZED ERROR HANDLER & SERVER BOOTSTRAP
+  // --------------------------------------------------------------------------
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof SyntaxError) {
+      res.status(400).json({ error: 'Malformed JSON request payload.' });
+      return;
+    }
+    console.error('Unhandled API/Server error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'An unexpected server error occurred.' });
+    }
+  });
+
   const httpServer = http.createServer(app);
-  attachAuctionWebSocketServer(httpServer);
+  const auctionWss = attachAuctionWebSocketServer(httpServer);
+  const lobbyWss = attachLobbyWebSocketServer(httpServer);
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const pathname = (req.url || '/').split('?')[0];
+    if (pathname === '/ws/auction') {
+      auctionWss.handleUpgrade(req, socket, head, (ws) => {
+        auctionWss.emit('connection', ws, req);
+      });
+    } else if (pathname === '/ws/lobby') {
+      lobbyWss.handleUpgrade(req, socket, head, (ws) => {
+        lobbyWss.emit('connection', ws, req);
+      });
+    }
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down Cricket Auction Arena server...`);
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled promise rejection in Cricket Auction Arena server:', reason);
+  });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Cricket Auction Arena HTTP & WS server listening on http://0.0.0.0:${PORT}`);

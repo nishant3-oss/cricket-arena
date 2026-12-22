@@ -41,24 +41,25 @@ export function FranchiseHqHeader({
   if (!player) return null;
 
   return (
-    <div className="shrink-0 bg-[#0B1B33] text-white border border-[#1F3352] overflow-hidden">
+    <div className="shrink-0 bg-[#0B1B33] text-white border border-[#1F3352] rounded-lg overflow-hidden">
       <div className="relative">
         <img
           src="/src/assets/images/hq_boardroom_warroom_1797259582025.jpg"
           alt="Franchise executive war room"
+          decoding="async"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover opacity-20"
         />
-        <div className="relative p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-[#1E40AF] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] shrink-0">
-              {renderFranchiseEmblemIcon(player.franchiseEmblem || 'crown', 'w-5 h-5 sm:w-6 sm:h-6')}
+        <div className="relative p-2.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-md bg-[#1E40AF] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] shrink-0">
+              {renderFranchiseEmblemIcon(player.franchiseEmblem || 'crown', 'w-4 h-4 sm:w-6 sm:h-6')}
             </div>
             <div className="min-w-0">
               <p className="font-display-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#D4AF37] truncate">
                 Franchise HQ · {leagueLabel || player.preferredRegion}
               </p>
-              <h2 className="font-editorial text-lg sm:text-xl font-bold text-white truncate">
+              <h2 className="font-editorial text-base sm:text-xl font-bold text-white truncate">
                 {player.franchiseName || 'Unchartered Franchise'}
               </h2>
               <p className="text-[11px] text-slate-300 truncate hidden sm:block">
@@ -89,7 +90,7 @@ export function FranchiseHqHeader({
               key={item.to}
               type="button"
               onClick={() => navigate(item.to)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-[11px] font-display-sans font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-md text-[11px] font-display-sans font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#D4AF37] text-[#0B1B33]'
                   : 'text-slate-300 hover:bg-[#13294B] hover:text-white'

@@ -23,6 +23,7 @@ import { LoadingStateBlock } from '../components/ui/EditorialPrimitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useGameSettings } from '../context/GameSettingsContext.tsx';
 import { apiRequest, ApiError } from '../lib/api.ts';
+import { auctionSound } from '../lib/auctionAudio.ts';
 import { formatAuctionMoney } from '../lib/auctionRules.ts';
 import { useRouter } from '../lib/router.tsx';
 import type {
@@ -236,7 +237,7 @@ export function CareerModePage() {
       mode: 'career',
       entityId: activeCareer.id,
       title: `${activeCareer.franchiseIdentity.name} · S${activeCareer.currentSeasonNumber}`,
-      route: '/career-mode',
+      route: '/career',
       snapshot: { season: activeCareer.currentSeasonNumber, stage: activeCareer.currentStage },
     });
     return () => setActiveModeMeta(null);
@@ -356,6 +357,12 @@ export function CareerModePage() {
       );
       await hydrateCareerContext(res.career);
       await refreshPlayerSession();
+      if (
+        res.career.currentStage === 'season_awards' ||
+        res.career.currentStage === 'next_season_prep'
+      ) {
+        auctionSound.playMilestone();
+      }
       setNotice({
         type: 'success',
         text: `Advanced to ${STAGE_LABELS[res.career.currentStage].label} (Season ${res.career.currentSeasonNumber}).`,
@@ -519,6 +526,14 @@ export function CareerModePage() {
       await hydrateCareerContext(res.career);
       setTournament(res.tournament);
       await refreshPlayerSession();
+      if (
+        res.tournament.status === 'completed' &&
+        res.tournament.championTeamKey === res.tournament.humanTeamKey
+      ) {
+        auctionSound.playVictoryFanfare();
+      } else {
+        auctionSound.playMilestone();
+      }
       setNotice({
         type: 'success',
         text:
@@ -615,13 +630,13 @@ export function CareerModePage() {
     >
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-gradient-to-b from-[#071224] via-[#081529] to-[#0A1930] text-white">
         {/* Top Career Command Bar */}
-        <div className="shrink-0 border-b border-[#1D3557] bg-[#071224]/95 px-3 sm:px-6 py-2.5">
-          <div className="max-w-[1400px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <div className="shrink-0 border-b border-[#1D3557] bg-[#071224]/95 px-2.5 sm:px-6 py-2 sm:py-2.5">
+          <div className="max-w-[1400px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               {activeCareer ? (
                 <>
                   <div
-                    className="w-11 h-11 border border-[#D4AF37]/60 flex items-center justify-center shrink-0"
+                    className="w-10 h-10 sm:w-11 sm:h-11 rounded-md border border-[#D4AF37]/60 flex items-center justify-center shrink-0"
                     style={{ backgroundColor: `${activeCareer.franchiseIdentity.accentHex}28` }}
                   >
                     {renderFranchiseEmblemIcon(
@@ -631,19 +646,19 @@ export function CareerModePage() {
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h1 className="font-editorial text-lg sm:text-xl font-bold text-white truncate">
+                      <h1 className="font-editorial text-base sm:text-xl font-bold text-white truncate">
                         {activeCareer.franchiseIdentity.name}
                       </h1>
-                      <span className="border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-2 py-0.5 text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
+                      <span className="rounded-sm border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-2 py-0.5 text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
                         {activeCareer.franchiseTier}
                       </span>
                       {activeCareer.status === 'archived' && (
-                        <span className="border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-display-sans font-bold uppercase text-amber-300 whitespace-nowrap shrink-0">
+                        <span className="rounded-sm border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-display-sans font-bold uppercase text-amber-300 whitespace-nowrap shrink-0">
                           Archived Save
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-300 truncate">
+                    <p className="text-[11px] sm:text-xs text-slate-300 truncate">
                       {activeCareer.careerName} · {activeCareer.leagueName} · Season{' '}
                       <span className="tabular-nums font-semibold text-white">
                         {activeCareer.currentSeasonNumber}
@@ -654,7 +669,7 @@ export function CareerModePage() {
                 </>
               ) : (
                 <div>
-                  <h1 className="font-editorial text-xl font-bold text-white">
+                  <h1 className="font-editorial text-lg sm:text-xl font-bold text-white">
                     Franchise Career Mode
                   </h1>
                   <p className="text-xs text-slate-300">
@@ -667,7 +682,7 @@ export function CareerModePage() {
             {/* Key Metrics + Slot Switcher */}
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
               {activeCareer && (
-                <div className="hidden xl:flex items-center gap-4 border border-[#1E3A5F] bg-[#0B1B33] px-3.5 py-2 text-xs">
+                <div className="hidden xl:flex items-center gap-4 rounded-lg border border-[#1E3A5F] bg-[#0B1B33] px-3.5 py-2 text-xs">
                   <div>
                     <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
                       Purse
@@ -703,7 +718,7 @@ export function CareerModePage() {
               <button
                 type="button"
                 onClick={() => setShowSlotModal(true)}
-                className="inline-flex items-center gap-1.5 border border-[#2A4A77] hover:border-[#D4AF37] bg-[#0B1B33] px-3 py-2 text-xs font-display-sans font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#2A4A77] hover:border-[#D4AF37] bg-[#0B1B33] px-3 min-h-[36px] sm:min-h-[40px] text-xs font-display-sans font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <History className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
                 <span>Save Slots ({slots.length})</span>
@@ -715,7 +730,7 @@ export function CareerModePage() {
                   setShowCreateWizard((v) => !v);
                   setShowSlotModal(false);
                 }}
-                className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#071224] px-3.5 py-2 text-xs font-display-sans font-bold whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#071224] px-3.5 min-h-[36px] sm:min-h-[40px] text-xs font-display-sans font-bold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{showCreateWizard && activeCareer ? 'Back to Career' : 'New Career'}</span>
@@ -725,7 +740,7 @@ export function CareerModePage() {
 
           {/* Sub-navigation Tabs */}
           {activeCareer && !showCreateWizard && (
-            <div className="max-w-[1400px] mx-auto mt-3 pt-2.5 border-t border-[#162C4A] flex items-center gap-1.5 overflow-x-auto">
+            <div className="max-w-[1400px] mx-auto mt-2 sm:mt-3 pt-2 border-t border-[#162C4A] flex items-center gap-1.5 overflow-x-auto hud-scroll">
               {(
                 [
                   { id: 'hub', label: 'Season & Operations', icon: Play },
@@ -741,7 +756,7 @@ export function CareerModePage() {
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id)}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors min-h-[40px] ${
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 min-h-[36px] sm:min-h-[38px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       active
                         ? 'bg-[#D4AF37] text-[#071224]'
                         : 'bg-[#0B1B33] text-slate-300 hover:text-white border border-[#1E3A5F]'
@@ -780,19 +795,19 @@ export function CareerModePage() {
         )}
 
         <div className="flex-1 min-h-0 overflow-y-auto hud-scroll">
-          <div className="max-w-[1400px] mx-auto p-3 sm:p-5">
+          <div className="max-w-[1400px] mx-auto p-2.5 sm:p-5">
           {loading ? (
             <LoadingStateBlock label="Loading Career Dynasty..." />
           ) : showCreateWizard || !activeCareer ? (
             /* ================= NEW CAREER WIZARD ================= */
             <form
               onSubmit={handleCreateCareer}
-              className="grid grid-cols-1 lg:grid-cols-12 gap-6 bg-[#0B1B33] border border-[#1E3A5F] p-5 sm:p-7"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-7"
             >
               <div className="lg:col-span-7 space-y-5">
                 <div>
                   <p className="font-display-sans text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
-                    Franchise Charter Setup
+                    Online Career · Server-Validated Franchise Charter
                   </p>
                   <h2 className="mt-1 font-editorial text-2xl font-bold text-white">
                     Launch a New Multi-Season Career
@@ -1020,10 +1035,10 @@ export function CareerModePage() {
             </form>
           ) : activeTab === 'hub' ? (
             /* ================= TAB 1: SEASON & OPERATIONS ================= */
-            <div className="space-y-4">
+            <div className="space-y-3 sm:space-y-4">
               {/* 15-Stage Horizontal Season Stepper */}
-              <div className="bg-[#0B1B33] border border-[#1E3A5F] p-3.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <div className="rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3 sm:p-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5 sm:mb-3">
                   <div className="flex items-center gap-2">
                     <span className="font-display-sans text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
                       Season {activeCareer.currentSeasonNumber} Lifecycle
@@ -1039,7 +1054,7 @@ export function CareerModePage() {
                         type="button"
                         disabled={busyAction !== null}
                         onClick={handleStartNextSeason}
-                        className="inline-flex items-center gap-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white px-4 py-2 text-xs font-display-sans font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] hover:bg-[#15803D] text-white px-4 min-h-[36px] text-xs font-display-sans font-bold cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5" />
                         <span>Launch Season {activeCareer.currentSeasonNumber + 1}</span>
@@ -1049,7 +1064,7 @@ export function CareerModePage() {
                         type="button"
                         disabled={!activeCareer.currentStageCondition.canAdvance || busyAction !== null}
                         onClick={handleAdvanceStage}
-                        className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] disabled:bg-[#23395B] disabled:text-slate-400 text-[#071224] px-4 py-2 text-xs font-display-sans font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] disabled:bg-[#23395B] disabled:text-slate-400 text-[#071224] px-4 min-h-[36px] text-xs font-display-sans font-bold cursor-pointer"
                       >
                         <span>
                           {busyAction === 'advance'
@@ -1093,9 +1108,9 @@ export function CareerModePage() {
               </div>
 
               {/* Main 2-Column Cockpit */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
                 {/* Left 8 cols: Active Stage Operations */}
-                <div className="lg:col-span-8 bg-[#0B1B33] border border-[#1E3A5F] p-5 space-y-4">
+                <div className="lg:col-span-8 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
                   {/* Stage Header */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#1E3A5F]">
                     <div>
@@ -1523,11 +1538,11 @@ export function CareerModePage() {
 
                           {/* Compact Standings & Fixtures Grid */}
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <div className="bg-[#071224] border border-[#1E3A5F] p-3">
+                            <div className="rounded-lg bg-[#071224] border border-[#1E3A5F] p-3 overflow-x-auto hud-scroll">
                               <p className="text-[11px] font-display-sans uppercase tracking-wider text-[#D4AF37] mb-2">
                                 Points Table
                               </p>
-                              <table className="w-full text-xs">
+                              <table className="w-full min-w-[300px] text-xs">
                                 <thead>
                                   <tr className="text-slate-400 border-b border-[#1E3A5F] text-[10px] uppercase">
                                     <th className="py-1.5 text-left"># Team</th>
@@ -1837,8 +1852,8 @@ export function CareerModePage() {
                 </div>
 
                 {/* Right 4 cols: Compact Objectives, Finances & AI Rivals */}
-                <div className="lg:col-span-4 space-y-4">
-                  <div className="bg-[#0B1B33] border border-[#1E3A5F] p-4">
+                <div className="lg:col-span-4 space-y-3 sm:space-y-4">
+                  <div className="rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-4">
                     <div className="flex items-center justify-between mb-2.5">
                       <p className="text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
                         Board Objectives
@@ -1909,8 +1924,8 @@ export function CareerModePage() {
             </div>
           ) : activeTab === 'players' ? (
             /* ================= TAB 2: LIFECYCLE & PLAYERS ================= */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5 bg-[#0B1B33] border border-[#1E3A5F] p-4 space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+              <div className="lg:col-span-5 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex border border-[#1E3A5F] bg-[#071224]">
                     {(
@@ -1985,7 +2000,7 @@ export function CareerModePage() {
                 </div>
               </div>
 
-              <div className="lg:col-span-7 bg-[#0B1B33] border border-[#1E3A5F] p-5">
+              <div className="lg:col-span-7 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-5">
                 {!inspectedPlayer ? (
                   <p className="text-xs text-slate-400">Select a player to inspect multi-season progression and career stats.</p>
                 ) : (
@@ -2094,8 +2109,8 @@ export function CareerModePage() {
             </div>
           ) : activeTab === 'legacy' ? (
             /* ================= TAB 3: LEGACY & TROPHY CABINET ================= */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-6 bg-[#0B1B33] border border-[#1E3A5F] p-5 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+              <div className="lg:col-span-6 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-[11px] font-display-sans uppercase text-[#D4AF37] font-bold">
@@ -2173,7 +2188,7 @@ export function CareerModePage() {
                 </div>
               </div>
 
-              <div className="lg:col-span-6 bg-[#0B1B33] border border-[#1E3A5F] p-5 space-y-4">
+              <div className="lg:col-span-6 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-5 space-y-4">
                 <div>
                   <p className="text-[11px] font-display-sans uppercase text-[#D4AF37] font-bold">
                     Franchise Record Book
@@ -2264,8 +2279,8 @@ export function CareerModePage() {
             </div>
           ) : (
             /* ================= TAB 4: OBJECTIVES, REWARDS & LEAGUES ================= */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-6 bg-[#0B1B33] border border-[#1E3A5F] p-5 space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+              <div className="lg:col-span-6 rounded-lg bg-[#0B1B33] border border-[#1E3A5F] p-3.5 sm:p-5 space-y-3">
                 <p className="text-[11px] font-display-sans uppercase text-[#D4AF37] font-bold">
                   Active &amp; Long-Term Objectives
                 </p>
@@ -2356,28 +2371,30 @@ export function CareerModePage() {
 
         {/* Save Slot Management Modal */}
         {showSlotModal && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-            <div className="w-full max-w-2xl bg-[#0B1B33] border border-[#2A4A77] p-5 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true">
+            <div className="w-full max-w-2xl bg-[#0B1B33] border border-[#2A4A77] rounded-xl overflow-hidden flex flex-col max-h-[90dvh] shadow-2xl">
+              <div className="shrink-0 flex items-center justify-between border-b border-[#1E3A5F] px-4 sm:px-6 py-3 sm:py-4 bg-[#081529]">
                 <div>
-                  <p className="text-[11px] font-display-sans uppercase text-[#D4AF37] font-bold">
+                  <p className="text-[10px] sm:text-[11px] font-display-sans uppercase text-[#D4AF37] font-bold">
                     Career Save Slots
                   </p>
-                  <h2 className="font-editorial text-xl font-bold text-white">
+                  <h2 className="font-editorial text-lg sm:text-xl font-bold text-white">
                     Load, Rename, Archive or Manage Careers
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowSlotModal(false)}
-                  className="text-slate-300 hover:text-white cursor-pointer"
+                  aria-label="Close save slots modal"
+                  className="rounded-md p-1 text-slate-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
+              <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3.5 sm:p-6 space-y-3.5">
               {activeCareer && (
-                <div className="bg-[#071224] border border-[#1E3A5F] p-3.5 space-y-2.5">
+                <div className="rounded-lg bg-[#071224] border border-[#1E3A5F] p-3 sm:p-3.5 space-y-2.5">
                   <p className="text-[11px] font-display-sans uppercase text-[#D4AF37] font-bold">
                     Edit Active Save &amp; Franchise Identity
                   </p>
@@ -2499,6 +2516,7 @@ export function CareerModePage() {
                     </div>
                   );
                 })}
+              </div>
               </div>
             </div>
           </div>

@@ -6,9 +6,12 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Shield,
+  Swords,
   Users,
 } from 'lucide-react';
 import { GameLayout } from '../components/layout/GameLayout.tsx';
+import { SocialMatchmakingDrawer } from '../components/lobby/SocialMatchmakingDrawer.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useRouter } from '../lib/router.tsx';
 import { apiRequest, ApiError } from '../lib/api.ts';
@@ -28,6 +31,7 @@ import type {
   AuctionPacingPreset,
   AuctionRoomState,
   AuctionRoomSummary,
+  CompetitionMode,
   RoomVisibility,
 } from '../types/domain.ts';
 
@@ -41,14 +45,16 @@ export function MultiplayerLobbyPage() {
   const [notice, setNotice] = useState<BannerNotice | null>(null);
   const [joining, setJoining] = useState(false);
   const [mobileTab, setMobileTab] = useState<'join' | 'host'>('join');
+  const [socialOpen, setSocialOpen] = useState(false);
 
   // Create room state
   const [title, setTitle] = useState('');
-  const [leagueCode, setLeagueCode] = useState('IND');
+  const [leagueCode, setLeagueCode] = useState('IPL');
   const [auctionFormat, setAuctionFormat] = useState<AuctionFormat>('mini');
-  const [visibility, setVisibility] = useState<RoomVisibility>('private');
+  const [competitionMode, setCompetitionMode] = useState<CompetitionMode>('online_ranked');
+  const [visibility, setVisibility] = useState<RoomVisibility>('public');
   const [maxHumanPlayers, setMaxHumanPlayers] = useState(4);
-  const [allowAiBackfill, setAllowAiBackfill] = useState(true);
+  const [allowAiBackfill, setAllowAiBackfill] = useState(false);
   const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>('Normal');
   const [pacingPreset, setPacingPreset] = useState<AuctionPacingPreset>('Extended');
   const [customTargetMinutes, setCustomTargetMinutes] = useState(15);
@@ -134,9 +140,10 @@ export function MultiplayerLobbyPage() {
           title: title.trim() || undefined,
           leagueCode,
           auctionFormat,
+          competitionMode,
           visibility,
           maxHumanPlayers,
-          allowAiBackfill,
+          allowAiBackfill: competitionMode === 'online_ranked' ? false : allowAiBackfill,
           aiDifficulty,
           speedPreset: pacingPresetToLegacySpeed(pacingPreset),
           pacingPreset,
@@ -167,8 +174,8 @@ export function MultiplayerLobbyPage() {
     <GameLayout title="Multiplayer Auction Lobby">
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
         {/* Compact Header Bar */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2DDD3] px-3 py-2">
-          <div className="flex items-center gap-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2DDD3] rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => navigate('/game-modes')}
@@ -183,11 +190,11 @@ export function MultiplayerLobbyPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex lg:hidden [@media(max-height:500px)]:hidden border border-[#CBD5E1] bg-[#F8F6F0] p-0.5">
+            <div className="flex lg:hidden [@media(max-height:500px)]:hidden border border-[#CBD5E1] bg-[#F8F6F0] rounded-md p-0.5">
               <button
                 type="button"
                 onClick={() => setMobileTab('join')}
-                className={`px-3 py-1 text-[11px] font-display-sans font-bold cursor-pointer ${
+                className={`px-2.5 py-1 rounded text-[11px] font-display-sans font-bold cursor-pointer ${
                   mobileTab === 'join' ? 'bg-[#0B1B33] text-[#D4AF37]' : 'text-[#475569]'
                 }`}
               >
@@ -196,7 +203,7 @@ export function MultiplayerLobbyPage() {
               <button
                 type="button"
                 onClick={() => setMobileTab('host')}
-                className={`px-3 py-1 text-[11px] font-display-sans font-bold cursor-pointer ${
+                className={`px-2.5 py-1 rounded text-[11px] font-display-sans font-bold cursor-pointer ${
                   mobileTab === 'host' ? 'bg-[#0B1B33] text-[#D4AF37]' : 'text-[#475569]'
                 }`}
               >
@@ -206,14 +213,31 @@ export function MultiplayerLobbyPage() {
 
             <button
               type="button"
+              onClick={() => setSocialOpen(true)}
+              className="inline-flex items-center gap-1.5 bg-[#0B1B33] hover:bg-[#1E40AF] text-[#D4AF37] font-display-sans font-bold text-xs px-2.5 sm:px-3 py-1.5 rounded-md whitespace-nowrap cursor-pointer"
+            >
+              <Swords className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ranked Queue</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void loadPublicRooms()}
-              className="inline-flex items-center gap-1.5 border border-[#CBD5E1] bg-white hover:bg-[#F8F6F0] text-[#0B1B33] font-display-sans font-semibold text-xs px-3 py-1.5 whitespace-nowrap cursor-pointer"
+              aria-label="Refresh public rooms"
+              className="inline-flex items-center gap-1.5 border border-[#CBD5E1] bg-white hover:bg-[#F8F6F0] text-[#0B1B33] font-display-sans font-semibold text-xs px-2.5 sm:px-3 py-1.5 rounded-md whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
         </div>
+
+        <SocialMatchmakingDrawer
+          open={socialOpen}
+          initialTab="queue"
+          onClose={() => setSocialOpen(false)}
+          onNavigate={(route) => navigate(route)}
+        />
 
         {notice && (
           <div className="shrink-0">
@@ -222,18 +246,18 @@ export function MultiplayerLobbyPage() {
         )}
 
         {/* Dual Column Viewport-Locked Split */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-3 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-2.5 sm:gap-3 overflow-hidden">
           {/* Left: Create Room */}
           <EditorialCard
-            className={`lg:col-span-6 [@media(max-height:500px)]:col-span-6 min-h-0 flex-col overflow-hidden p-3.5 sm:p-5 ${
+            className={`lg:col-span-6 [@media(max-height:500px)]:col-span-6 min-h-0 flex-col overflow-hidden rounded-lg p-3 sm:p-5 ${
               mobileTab === 'host' ? 'flex' : 'hidden lg:flex [@media(max-height:500px)]:flex'
             }`}
           >
-            <div className="shrink-0 pb-2.5 border-b border-[#E2DDD3]">
+            <div className="shrink-0 pb-2 border-b border-[#E2DDD3]">
               <p className="font-display-sans text-[10px] uppercase tracking-wider text-[#1E40AF] font-bold">
                 Host a Table
               </p>
-              <h2 className="font-editorial text-lg font-bold text-[#0B1B33]">
+              <h2 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                 Create Multiplayer Room
               </h2>
             </div>
@@ -290,36 +314,71 @@ export function MultiplayerLobbyPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-display-sans font-semibold text-[#0B1B33] mb-1">
+                    Competition Mode
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompetitionMode('online_ranked');
+                        setAllowAiBackfill(false);
+                      }}
+                      className={`py-2 px-2.5 border text-xs font-display-sans font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        competitionMode === 'online_ranked'
+                          ? 'bg-[#0B1B33] text-[#D4AF37] border-[#0B1B33]'
+                          : 'bg-white text-[#475569] border-[#CBD5E1]'
+                      }`}
+                    >
+                      <Swords className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Online Ranked (No AI)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompetitionMode('online_casual')}
+                      className={`py-2 px-2.5 border text-xs font-display-sans font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        competitionMode === 'online_casual'
+                          ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
+                          : 'bg-white text-[#475569] border-[#CBD5E1]'
+                      }`}
+                    >
+                      <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Online Casual</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-display-sans font-semibold text-[#0B1B33] mb-1">
                       Visibility
                     </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setVisibility('private')}
-                        className={`py-2 px-2 border text-xs font-display-sans font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                          visibility === 'private'
-                            ? 'bg-[#0B1B33] text-white border-[#0B1B33]'
-                            : 'bg-white text-[#475569] border-[#CBD5E1]'
-                        }`}
-                      >
-                        <Lock className="w-3 h-3" aria-hidden="true" />
-                        <span>Private</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVisibility('public')}
-                        className={`py-2 px-2 border text-xs font-display-sans font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                          visibility === 'public'
-                            ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
-                            : 'bg-white text-[#475569] border-[#CBD5E1]'
-                        }`}
-                      >
-                        <Globe2 className="w-3 h-3" aria-hidden="true" />
-                        <span>Public</span>
-                      </button>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'public', label: 'Public', icon: Globe2 },
+                          { id: 'friends', label: 'Friends', icon: Users },
+                          { id: 'private', label: 'Private', icon: Lock },
+                        ] as const
+                      ).map((v) => {
+                        const VIcon = v.icon;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => setVisibility(v.id)}
+                            className={`py-2 px-1.5 border text-[11px] font-display-sans font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                              visibility === v.id
+                                ? 'bg-[#0B1B33] text-white border-[#0B1B33]'
+                                : 'bg-white text-[#475569] border-[#CBD5E1]'
+                            }`}
+                          >
+                            <VIcon className="w-3 h-3" aria-hidden="true" />
+                            <span>{v.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                   <div>
@@ -406,21 +465,26 @@ export function MultiplayerLobbyPage() {
                   </div>
                 )}
 
-                <label className="flex items-start gap-2 cursor-pointer text-xs text-[#1A2333]">
+                <label className={`flex items-start gap-2 text-xs ${competitionMode === 'online_ranked' ? 'opacity-60 cursor-not-allowed text-[#475569]' : 'cursor-pointer text-[#1A2333]'}`}>
                   <input
                     type="checkbox"
-                    checked={allowAiBackfill}
+                    checked={competitionMode === 'online_ranked' ? false : allowAiBackfill}
+                    disabled={competitionMode === 'online_ranked'}
                     onChange={(e) => setAllowAiBackfill(e.target.checked)}
                     className="mt-0.5 accent-[#1E40AF]"
                   />
-                  <span>Auto-fill unclaimed franchise seats with tactical AI owners</span>
+                  <span>
+                    {competitionMode === 'online_ranked'
+                      ? 'Ranked rooms require at least 2 human owners and disable AI backfill'
+                      : 'Auto-fill unclaimed franchise seats with tactical AI owners'}
+                  </span>
                 </label>
               </div>
 
               <button
                 type="submit"
                 disabled={creating}
-                className="shrink-0 w-full inline-flex items-center justify-center gap-2 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-bold text-xs min-h-[44px] px-4 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="shrink-0 w-full inline-flex items-center justify-center gap-2 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-bold text-xs min-h-[40px] sm:min-h-[44px] px-4 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 <Plus className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
                 <span>{creating ? 'Creating Room...' : 'Create & Open Room Lobby'}</span>
@@ -430,18 +494,18 @@ export function MultiplayerLobbyPage() {
 
           {/* Right: Join by Code + Public Lobby Directory */}
           <div
-            className={`lg:col-span-6 [@media(max-height:500px)]:col-span-6 min-h-0 flex-col gap-3 overflow-hidden ${
+            className={`lg:col-span-6 [@media(max-height:500px)]:col-span-6 min-h-0 flex-col gap-2.5 sm:gap-3 overflow-hidden ${
               mobileTab === 'join' ? 'flex' : 'hidden lg:flex [@media(max-height:500px)]:flex'
             }`}
           >
-            <EditorialCard dark className="shrink-0 p-3.5 sm:p-4">
+            <EditorialCard dark className="shrink-0 rounded-lg p-3 sm:p-4">
               <p className="font-display-sans text-[10px] uppercase tracking-widest text-[#D4AF37] font-semibold">
                 Private Invite
               </p>
               <h3 className="font-editorial text-base sm:text-lg font-bold text-white">
                 Join with Room Code
               </h3>
-              <form onSubmit={handleJoinByCode} className="mt-2.5 flex gap-2">
+              <form onSubmit={handleJoinByCode} className="mt-2 flex gap-2">
                 <div className="relative flex-1">
                   <KeyRound className="w-4 h-4 text-[#D4AF37] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                   <input
@@ -449,20 +513,20 @@ export function MultiplayerLobbyPage() {
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     placeholder="CAA-XXXX"
-                    className="w-full pl-9 pr-3 min-h-[42px] bg-[#122645] border border-[#2A4166] text-white font-mono text-sm uppercase tracking-wider focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full pl-9 pr-3 min-h-[38px] sm:min-h-[42px] bg-[#122645] border border-[#2A4166] rounded-md text-white font-mono text-sm uppercase tracking-wider focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={joining || !joinCode.trim()}
-                  className="bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 min-h-[42px] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  className="bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 sm:px-4 min-h-[38px] sm:min-h-[42px] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                 >
                   {joining ? 'Joining...' : 'Join Room'}
                 </button>
               </form>
             </EditorialCard>
 
-            <EditorialCard className="flex-1 min-h-0 flex flex-col overflow-hidden p-3.5 sm:p-4">
+            <EditorialCard className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-lg p-3 sm:p-4">
               <div className="shrink-0 pb-2 border-b border-[#E2DDD3] flex items-center justify-between">
                 <div>
                   <p className="font-display-sans text-[10px] uppercase tracking-wider text-[#1E40AF] font-bold">
@@ -495,12 +559,16 @@ export function MultiplayerLobbyPage() {
                           <span className="font-display-sans font-bold text-xs text-[#0B1B33] truncate">
                             {r.title}
                           </span>
-                          <span className="font-mono text-[10px] text-[#1E40AF] shrink-0">
+                          <span className="font-mono text-[10px] font-bold text-[#1E40AF] shrink-0">
                             {r.roomCode}
+                          </span>
+                          <span className="font-display-sans text-[10px] uppercase font-bold text-[#B45309] shrink-0">
+                            {r.competitionMode === 'online_ranked' ? 'RANKED' : 'CASUAL'}
                           </span>
                         </div>
                         <p className="text-[11px] text-[#475569] truncate">
-                          Host: {r.hostDisplayName} · {r.leagueCode} ({r.auctionFormat.toUpperCase()})
+                          Host: {r.hostDisplayName} · {r.leagueCode} ({r.auctionFormat.toUpperCase()}) ·{' '}
+                          {r.visibility.toUpperCase()}
                         </p>
                       </div>
 

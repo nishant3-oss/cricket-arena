@@ -43,17 +43,17 @@ export function NotificationBanner({
   return (
     <div
       role="status"
-      className={`flex items-start justify-between gap-3 border px-4 py-3 text-sm ${styles}`}
+      className={`flex items-start justify-between gap-2.5 sm:gap-3 border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm rounded-lg ${styles}`}
     >
-      <div className="flex items-start gap-2.5 min-w-0">
+      <div className="flex items-start gap-2 sm:gap-2.5 min-w-0">
         <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
         <div className="min-w-0">
           {notice.title && (
-            <p className="font-display-sans font-semibold text-xs uppercase tracking-wide mb-0.5">
+            <p className="font-display-sans font-semibold text-[11px] sm:text-xs uppercase tracking-wide mb-0.5">
               {notice.title}
             </p>
           )}
-          <p className="leading-relaxed">{notice.message}</p>
+          <p className="leading-snug sm:leading-relaxed">{notice.message}</p>
         </div>
       </div>
       {onDismiss && (
@@ -61,7 +61,7 @@ export function NotificationBanner({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss notice"
-          className="p-1 opacity-70 hover:opacity-100 transition-opacity shrink-0"
+          className="p-1 opacity-70 hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -118,14 +118,14 @@ export function SectionHeading({
           </p>
         )}
         <h2
-          className={`font-editorial text-2xl sm:text-3xl font-bold tracking-tight text-balance ${
+          className={`font-editorial text-xl sm:text-3xl font-bold tracking-tight text-balance ${
             dark ? 'text-white' : 'text-[#0B1B33]'
           }`}
         >
           {title}
         </h2>
         {description && (
-          <p className={`mt-2 text-sm sm:text-base leading-relaxed ${dark ? 'text-slate-300' : 'text-[#475569]'}`}>
+          <p className={`mt-1.5 sm:mt-2 text-xs sm:text-base leading-relaxed ${dark ? 'text-slate-300' : 'text-[#475569]'}`}>
             {description}
           </p>
         )}
@@ -160,12 +160,12 @@ export function StatusText({
 export function LoadingStateBlock({ label = 'Loading records...', dark = false }: { label?: string; dark?: boolean }) {
   return (
     <div
-      className={`border p-8 text-center ${
+      className={`border rounded-xl p-5 sm:p-8 text-center ${
         dark ? 'bg-[#101F36] border-[#1F3352] text-slate-300' : 'bg-white border-[#E2DDD3] text-[#475569]'
       }`}
     >
-      <div className="inline-block w-6 h-6 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin mb-3" />
-      <p className="text-sm font-display-sans">{label}</p>
+      <div className="inline-block w-6 h-6 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin mb-2.5" />
+      <p className="text-xs sm:text-sm font-display-sans">{label}</p>
     </div>
   );
 }

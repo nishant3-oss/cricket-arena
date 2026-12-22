@@ -69,12 +69,12 @@ export function FranchiseHistoryPage() {
             <LoadingStateBlock label="Loading franchise archives..." />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
-            <div className="shrink-0 flex items-center gap-1.5 border-b border-[#E2DDD3] pb-1.5">
+          <div className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-2.5 overflow-hidden">
+            <div className="shrink-0 flex items-center gap-1.5 border-b border-[#E2DDD3] pb-1.5 overflow-x-auto hud-scroll">
               <button
                 type="button"
                 onClick={() => setActiveTab('auctions')}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold cursor-pointer ${
+                className={`px-3 py-1.5 min-h-[36px] rounded-md text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === 'auctions' ? 'bg-[#0B1B33] text-white' : 'bg-white border border-[#E2DDD3] text-[#475569]'
                 }`}
               >
@@ -83,7 +83,7 @@ export function FranchiseHistoryPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('signings')}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold cursor-pointer ${
+                className={`px-3 py-1.5 min-h-[36px] rounded-md text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === 'signings' ? 'bg-[#0B1B33] text-white' : 'bg-white border border-[#E2DDD3] text-[#475569]'
                 }`}
               >
@@ -92,29 +92,29 @@ export function FranchiseHistoryPage() {
             </div>
 
             {activeTab === 'auctions' && (
-              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
-                <EditorialCard className="lg:col-span-7 p-4 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 overflow-y-auto lg:overflow-hidden hud-scroll">
+                <EditorialCard className="lg:col-span-7 rounded-lg p-3 sm:p-4 flex flex-col lg:min-h-0 lg:overflow-hidden">
                   <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2">
                     <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                       Auction Chronicle
                     </p>
-                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
+                    <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                       Franchise Auction Rooms ({recentAuctions.length})
                     </h3>
                   </div>
                   {recentAuctions.length === 0 ? (
                     <p className="text-xs text-[#475569]">No auction rooms recorded yet.</p>
                   ) : (
-                    <div className="flex-1 min-h-0 overflow-y-auto hud-scroll divide-y divide-[#E2DDD3] text-xs pr-1">
+                    <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto hud-scroll divide-y divide-[#E2DDD3] text-xs pr-1">
                       {recentAuctions.map((room) => (
-                        <div key={room.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div key={room.id} className="py-2 flex items-center justify-between gap-2.5">
                           <div className="min-w-0">
                             <p className="font-display-sans font-bold text-[#0B1B33] truncate">
                               {room.title}
                             </p>
-                            <p className="text-[#475569] flex items-center gap-1.5 mt-0.5 tabular-nums truncate">
+                            <p className="text-[11px] text-[#475569] flex items-center gap-1.5 mt-0.5 tabular-nums truncate">
                               <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>
+                              <span className="truncate">
                                 {room.roomCode} · {room.leagueName} · {room.pacingPreset ?? room.speedPreset} ·{' '}
                                 {room.status.replace('_', ' ')}
                               </span>
@@ -123,7 +123,7 @@ export function FranchiseHistoryPage() {
                           <button
                             type="button"
                             onClick={() => navigate(`/auctions/${room.id}`)}
-                            className="bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold px-3 py-1.5 shrink-0 cursor-pointer"
+                            className="bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold px-3 py-1.5 min-h-[34px] rounded-md shrink-0 cursor-pointer"
                           >
                             Open
                           </button>
@@ -133,24 +133,24 @@ export function FranchiseHistoryPage() {
                   )}
                 </EditorialCard>
 
-                <EditorialCard className="lg:col-span-5 p-4 flex flex-col min-h-0 overflow-hidden">
+                <EditorialCard className="lg:col-span-5 rounded-lg p-3 sm:p-4 flex flex-col lg:min-h-0 lg:overflow-hidden">
                   <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2">
                     <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                       Board Ledger
                     </p>
-                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">Season Milestone Progress</h3>
+                    <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">Season Milestone Progress</h3>
                   </div>
-                  <div className="flex-1 min-h-0 overflow-y-auto hud-scroll space-y-2.5 text-xs pr-1">
+                  <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto hud-scroll space-y-2 text-xs pr-1">
                     {objectives.map((obj) => (
                       <div key={obj.id} className="flex items-center justify-between gap-2 border-b border-[#E2DDD3] last:border-b-0 pb-2">
-                        <span className="flex items-center gap-2 font-display-sans font-medium text-[#0B1B33]">
+                        <span className="flex items-center gap-2 font-display-sans font-medium text-[#0B1B33] min-w-0">
                           <CheckCircle2
                             className={`w-4 h-4 shrink-0 ${obj.completed ? 'text-[#16A34A]' : 'text-[#CBD5E1]'}`}
                             aria-hidden="true"
                           />
-                          {obj.label}
+                          <span className="truncate">{obj.label}</span>
                         </span>
-                        <span className="font-mono text-[#475569] tabular-nums">{obj.progressLabel}</span>
+                        <span className="font-mono text-[#475569] tabular-nums shrink-0">{obj.progressLabel}</span>
                       </div>
                     ))}
                   </div>
@@ -159,13 +159,13 @@ export function FranchiseHistoryPage() {
             )}
 
             {activeTab === 'signings' && (
-              <EditorialCard className="flex-1 min-h-0 p-4 flex flex-col overflow-hidden">
+              <EditorialCard className="flex-1 min-h-0 rounded-lg p-3 sm:p-4 flex flex-col overflow-hidden">
                 <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                       Permanent Signing Provenance
                     </p>
-                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
+                    <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                       All Historical Signings ({allAssignments.length})
                     </h3>
                   </div>
@@ -179,7 +179,7 @@ export function FranchiseHistoryPage() {
                   <p className="text-xs text-[#475569]">No historical player signings yet.</p>
                 ) : (
                   <div className="flex-1 min-h-0 overflow-auto hud-scroll">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full min-w-[560px] text-left text-xs border-collapse">
                       <thead className="sticky top-0 bg-white">
                         <tr className="border-b border-[#E2DDD3] font-display-sans uppercase text-[#475569]">
                           <th className="py-2 pr-3">Player</th>

@@ -23,6 +23,7 @@ import {
 import { useRouter } from '../lib/router.tsx';
 import { useGameSettings } from '../context/GameSettingsContext.tsx';
 import { apiRequest, ApiError } from '../lib/api.ts';
+import { auctionSound } from '../lib/auctionAudio.ts';
 import type {
   BattingApproach,
   BowlingApproach,
@@ -98,6 +99,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
       action: 'instant' | 'step_ball' | 'step_over' | 'step_innings' | 'set_mode' | 'set_tactics' | 'skip_to_end',
       opts?: { mode?: MatchPresentationMode },
     ) => {
+      const wasScheduled = match?.status === 'scheduled';
       setActing(true);
       try {
         const res = await apiRequest<{
@@ -126,6 +128,18 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
         }
         if (res.match.status === 'completed') {
           setAutoPlay(false);
+          auctionSound.playVictoryFanfare();
+        } else if (wasScheduled && action !== 'set_mode' && action !== 'set_tactics') {
+          auctionSound.playMatchStart();
+        } else if (action === 'step_ball' || action === 'step_over') {
+          const ev = res.match.liveSnapshot?.latestEvent;
+          if (ev?.isWicket) {
+            auctionSound.playWicket();
+          } else if (ev?.isBoundarySix) {
+            auctionSound.playBoundarySix();
+          } else if (ev?.isBoundaryFour) {
+            auctionSound.playBoundaryFour();
+          }
         }
         if (res.rewardSummary && !res.rewardSummary.alreadyClaimed && res.rewardSummary.xpGranted > 0) {
           setNotice({
@@ -149,7 +163,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
         setActing(false);
       }
     },
-    [matchId, battingApproach, bowlingApproach, preferredBowlerId],
+    [match?.status, matchId, battingApproach, bowlingApproach, preferredBowlerId],
   );
 
   // Auto-play progression loop in live mode
@@ -201,22 +215,22 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
         ) : (
           <>
             {/* Top Broadcast Scoreboard Header */}
-            <div className="shrink-0 bg-[#0B1B33] border-b border-[#1F3352] px-4 sm:px-6 lg:px-8 py-3">
-              <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="shrink-0 bg-[#0B1B33] border-b border-[#1F3352] px-2.5 sm:px-6 lg:px-8 py-2 sm:py-3">
+              <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
+                <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
                   <button
                     type="button"
                     onClick={() => navigate(`/tournaments/${match.tournamentId}`)}
-                    className="inline-flex items-center gap-1.5 border border-[#243B61] hover:border-[#D4AF37] px-3 py-2 text-xs font-display-sans font-semibold text-slate-200 shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#243B61] hover:border-[#D4AF37] px-2.5 sm:px-3 py-1.5 sm:py-2 min-h-[36px] text-xs font-display-sans font-semibold text-slate-200 shrink-0 cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Tournament</span>
                   </button>
                   <div className="min-w-0">
-                    <p className="font-display-sans text-[11px] font-bold uppercase tracking-[0.14em] text-[#D4AF37] truncate">
+                    <p className="font-display-sans text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-[#D4AF37] truncate">
                       {match.tournamentName} · {match.stageLabel} · Match #{match.matchNumber} · {match.cricketFormat}
                     </p>
-                    <h1 className="font-editorial text-lg sm:text-2xl font-bold text-white truncate">
+                    <h1 className="font-editorial text-base sm:text-2xl font-bold text-white truncate">
                       {match.homeTeam.franchiseName} vs {match.awayTeam.franchiseName}
                     </h1>
                     <p className="text-[11px] text-slate-400 truncate">
@@ -227,7 +241,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
 
                 {/* Mode Switcher */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <div className="flex items-center gap-1 bg-[#081529] border border-[#1F3352] p-1">
+                  <div className="flex items-center gap-1 rounded-md bg-[#081529] border border-[#1F3352] p-1">
                     {(
                       [
                         { key: 'instant', label: 'Instant Result' },
@@ -239,7 +253,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         key={m.key}
                         type="button"
                         onClick={() => void runAction('set_mode', { mode: m.key })}
-                        className={`px-2.5 py-1.5 text-[11px] font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
+                        className={`px-2.5 py-1.5 rounded text-[11px] font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
                           match.presentationMode === m.key
                             ? 'bg-[#D4AF37] text-[#0B1B33]'
                             : 'text-slate-300 hover:text-white'
@@ -254,23 +268,23 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
             </div>
 
             {notice && (
-              <div className="shrink-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+              <div className="shrink-0 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 lg:px-8 pt-2 sm:pt-3">
                 <NotificationBanner dark notice={notice} onDismiss={() => setNotice(null)} />
               </div>
             )}
 
             {/* Main Controlled Match Viewport */}
             <div className="flex-1 min-h-0 overflow-y-auto hud-scroll">
-              <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
+              <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 lg:px-8 py-2.5 sm:py-4 space-y-3 sm:space-y-4">
                 {/* 1. SCHEDULED PRE-MATCH BRIEFING */}
                 {match.status === 'scheduled' && (
-                  <div className="space-y-4">
-                    <div className="bg-gradient-to-r from-[#0E2240] via-[#13294B] to-[#0E2240] border border-[#D4AF37]/60 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                      <div className="space-y-1.5">
-                        <p className="font-display-sans text-xs font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+                  <div className="space-y-3 sm:space-y-4">
+                    <div className="rounded-lg bg-gradient-to-r from-[#0E2240] via-[#13294B] to-[#0E2240] border border-[#D4AF37]/60 p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+                      <div className="space-y-1">
+                        <p className="font-display-sans text-[10px] sm:text-xs font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
                           Pre-Match Briefing · {match.cricketFormat} Ruleset
                         </p>
-                        <h2 className="font-editorial text-2xl font-bold text-white">
+                        <h2 className="font-editorial text-xl sm:text-2xl font-bold text-white">
                           Ready for Toss &amp; Opening Delivery
                         </h2>
                         <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
@@ -281,12 +295,12 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => void runAction('step_ball')}
                           disabled={acting}
-                          className="inline-flex items-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 py-3 min-h-[44px] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 sm:gap-2 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 sm:px-4 py-2 sm:py-3 min-h-[38px] sm:min-h-[42px] cursor-pointer"
                         >
                           <Play className="w-4 h-4" aria-hidden="true" />
                           <span>Start Ball-by-Ball</span>
@@ -295,7 +309,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                           type="button"
                           onClick={() => void runAction('step_over')}
                           disabled={acting}
-                          className="inline-flex items-center gap-2 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-display-sans font-bold text-xs px-4 py-3 min-h-[44px] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 sm:gap-2 rounded-md bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-display-sans font-bold text-xs px-3.5 sm:px-4 py-2 sm:py-3 min-h-[38px] sm:min-h-[42px] cursor-pointer"
                         >
                           <SkipForward className="w-4 h-4" aria-hidden="true" />
                           <span>Start Over-by-Over</span>
@@ -304,7 +318,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                           type="button"
                           onClick={() => void runAction('instant')}
                           disabled={acting}
-                          className="inline-flex items-center gap-2 border border-white/35 hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-4 py-3 min-h-[44px] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 sm:gap-2 rounded-md border border-white/35 hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-3.5 sm:px-4 py-2 sm:py-3 min-h-[38px] sm:min-h-[42px] cursor-pointer"
                         >
                           <Zap className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
                           <span>Instant Sim</span>
@@ -330,12 +344,12 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                     )}
 
                     {/* Playing XI Head-to-Head */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
                       {[match.homeTeam, match.awayTeam].map((tm) => (
-                        <div key={tm.teamKey} className="bg-[#0B1B33] border border-[#1F3352] p-4 space-y-3">
-                          <div className="flex items-center justify-between border-b border-[#1F3352] pb-2.5">
+                        <div key={tm.teamKey} className="rounded-lg bg-[#0B1B33] border border-[#1F3352] p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+                          <div className="flex items-center justify-between border-b border-[#1F3352] pb-2">
                             <div>
-                              <p className="font-display-sans font-bold text-base text-white">
+                              <p className="font-display-sans font-bold text-sm sm:text-base text-white">
                                 {tm.franchiseName}
                                 {tm.controllerType === 'human' && (
                                   <span className="ml-2 text-xs text-[#D4AF37]">· Your Club</span>
@@ -355,7 +369,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                             {tm.playingXI.map((p) => (
                               <div
                                 key={p.playerId}
-                                className="flex items-center justify-between bg-[#081529] px-2.5 py-1.5 border border-[#1F3352]"
+                                className="flex items-center justify-between rounded bg-[#081529] px-2.5 py-1.5 border border-[#1F3352]"
                               >
                                 <span className="truncate text-slate-200">
                                   <span className="font-mono-data text-slate-500 mr-1.5">{p.battingOrder}.</span>
@@ -380,18 +394,18 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                   <>
                     {/* Completed Match Result Banner */}
                     {match.status === 'completed' && (
-                      <div className="bg-gradient-to-r from-[#13294B] via-[#0E2240] to-[#13294B] border border-[#D4AF37] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                        <div className="flex items-start sm:items-center gap-3.5">
-                          <div className="w-11 h-11 bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
-                            <Trophy className="w-6 h-6" aria-hidden="true" />
+                      <div className="rounded-lg bg-gradient-to-r from-[#13294B] via-[#0E2240] to-[#13294B] border border-[#D4AF37] p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+                        <div className="flex items-start sm:items-center gap-3">
+                          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-md bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
+                            <Trophy className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
                           </div>
                           <div>
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
+                            <div className="flex flex-wrap items-center gap-2 text-[10px] sm:text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
                               <span>Final Result</span>
                               {match.superOverPlayed && <span>· Super Over Thriller</span>}
                               {match.isResultLocked && <span>· Result Verified &amp; Locked</span>}
                             </div>
-                            <h2 className="font-editorial text-xl sm:text-2xl font-bold text-white mt-0.5">
+                            <h2 className="font-editorial text-lg sm:text-2xl font-bold text-white mt-0.5">
                               {match.resultSummary}
                             </h2>
                             {match.superOverSummary && (
@@ -400,9 +414,9 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-3 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
                           {match.playerOfMatch && (
-                            <div className="bg-[#081529] border border-[#243B61] px-3.5 py-2 text-xs">
+                            <div className="rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-xs">
                               <p className="text-[10px] uppercase text-[#D4AF37] font-display-sans font-bold">
                                 Player of the Match
                               </p>
@@ -415,7 +429,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                             <button
                               type="button"
                               onClick={() => navigate(`/matches/${tournament.nextPendingMatchId}`)}
-                              className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 py-2.5 cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 py-2 min-h-[38px] cursor-pointer"
                             >
                               <span>Next Fixture</span>
                               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -427,21 +441,21 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
 
                     {/* Live Scoreboard & Delivery Controls */}
                     {match.liveSnapshot && (
-                      <div className="bg-[#0B1B33] border border-[#1F3352] p-4 space-y-4">
-                        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-[#1F3352] pb-4">
+                      <div className="rounded-lg bg-[#0B1B33] border border-[#1F3352] p-3 sm:p-4 space-y-3 sm:space-y-4">
+                        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-[#1F3352] pb-3">
                           <div>
-                            <p className="text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
+                            <p className="text-[10px] sm:text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
                               {match.tossWinnerName} won the toss &amp; chose to {match.tossDecision} · Innings{' '}
                               {match.liveSnapshot.inningsNumber}
                             </p>
-                            <div className="mt-1 flex flex-wrap items-baseline gap-3 tabular-nums">
-                              <span className="font-editorial text-2xl sm:text-3xl font-bold text-white">
+                            <div className="mt-1 flex flex-wrap items-baseline gap-2.5 sm:gap-3 tabular-nums">
+                              <span className="font-editorial text-xl sm:text-3xl font-bold text-white">
                                 {match.liveSnapshot.battingTeamName}
                               </span>
-                              <span className="font-mono-data text-3xl sm:text-4xl font-bold text-[#D4AF37]">
+                              <span className="font-mono-data text-2xl sm:text-4xl font-bold text-[#D4AF37]">
                                 {match.liveSnapshot.scoreDisplay}
                               </span>
-                              <span className="font-mono-data text-sm text-slate-300">
+                              <span className="font-mono-data text-xs sm:text-sm text-slate-300">
                                 ({match.liveSnapshot.oversDisplay} ov · RR {match.liveSnapshot.runRate.toFixed(2)})
                               </span>
                             </div>
@@ -463,12 +477,12 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
 
                           {/* Live Controls */}
                           {match.status !== 'completed' && (
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => void runAction('step_ball')}
                                 disabled={acting}
-                                className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 py-2.5 min-h-[44px] cursor-pointer disabled:opacity-60"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3 sm:px-3.5 py-2 min-h-[38px] sm:min-h-[42px] cursor-pointer disabled:opacity-60"
                               >
                                 <Play className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Next Ball</span>
@@ -477,7 +491,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 type="button"
                                 onClick={() => void runAction('step_over')}
                                 disabled={acting}
-                                className="inline-flex items-center gap-1.5 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-display-sans font-bold text-xs px-3.5 py-2.5 min-h-[44px] cursor-pointer disabled:opacity-60"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-display-sans font-bold text-xs px-3 sm:px-3.5 py-2 min-h-[38px] sm:min-h-[42px] cursor-pointer disabled:opacity-60"
                               >
                                 <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Next Over</span>
@@ -486,7 +500,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 type="button"
                                 onClick={() => void runAction('step_innings')}
                                 disabled={acting}
-                                className="inline-flex items-center gap-1.5 border border-[#243B61] hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-3 py-2.5 min-h-[44px] cursor-pointer disabled:opacity-60"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-[#243B61] hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[42px] cursor-pointer disabled:opacity-60"
                               >
                                 <FastForward className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Next Innings</span>
@@ -494,7 +508,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                               <button
                                 type="button"
                                 onClick={() => setAutoPlay((v) => !v)}
-                                className={`inline-flex items-center gap-1.5 font-display-sans font-semibold text-xs px-3 py-2.5 min-h-[44px] border cursor-pointer ${
+                                className={`inline-flex items-center gap-1.5 rounded-md font-display-sans font-semibold text-xs px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[42px] border cursor-pointer ${
                                   autoPlay
                                     ? 'bg-[#16A34A] border-[#16A34A] text-white'
                                     : 'border-[#243B61] text-slate-200 hover:border-white'
@@ -507,7 +521,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 type="button"
                                 onClick={() => void runAction('skip_to_end')}
                                 disabled={acting}
-                                className="inline-flex items-center gap-1.5 bg-[#081529] border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0B1B33] font-display-sans font-bold text-xs px-3 py-2.5 min-h-[44px] cursor-pointer disabled:opacity-60"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-[#081529] border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0B1B33] font-display-sans font-bold text-xs px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[42px] cursor-pointer disabled:opacity-60"
                               >
                                 <Zap className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Finish Match</span>
@@ -517,17 +531,17 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         </div>
 
                         {/* Striker / Non-Striker / Bowler / Partnership Grid */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
-                          <div className="bg-[#081529] border border-[#1F3352] p-3">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 text-xs tabular-nums">
+                          <div className="rounded-md bg-[#081529] border border-[#1F3352] p-2.5 sm:p-3">
                             <p className="text-[10px] uppercase text-[#D4AF37] font-display-sans font-bold">
                               Striker
                             </p>
                             {match.liveSnapshot.striker ? (
                               <>
-                                <p className="mt-1 font-display-sans font-bold text-sm text-white truncate">
+                                <p className="mt-0.5 sm:mt-1 font-display-sans font-bold text-xs sm:text-sm text-white truncate">
                                   {match.liveSnapshot.striker.playerName}*
                                 </p>
-                                <p className="mt-0.5 font-mono-data text-slate-300">
+                                <p className="mt-0.5 font-mono-data text-[11px] sm:text-xs text-slate-300">
                                   {match.liveSnapshot.striker.runs} ({match.liveSnapshot.striker.balls}) · 4s:{' '}
                                   {match.liveSnapshot.striker.fours} · 6s: {match.liveSnapshot.striker.sixes} · SR{' '}
                                   {match.liveSnapshot.striker.strikeRate}
@@ -538,16 +552,16 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                             )}
                           </div>
 
-                          <div className="bg-[#081529] border border-[#1F3352] p-3">
+                          <div className="rounded-md bg-[#081529] border border-[#1F3352] p-2.5 sm:p-3">
                             <p className="text-[10px] uppercase text-slate-400 font-display-sans font-bold">
                               Non-Striker
                             </p>
                             {match.liveSnapshot.nonStriker ? (
                               <>
-                                <p className="mt-1 font-display-sans font-bold text-sm text-white truncate">
+                                <p className="mt-0.5 sm:mt-1 font-display-sans font-bold text-xs sm:text-sm text-white truncate">
                                   {match.liveSnapshot.nonStriker.playerName}
                                 </p>
-                                <p className="mt-0.5 font-mono-data text-slate-300">
+                                <p className="mt-0.5 font-mono-data text-[11px] sm:text-xs text-slate-300">
                                   {match.liveSnapshot.nonStriker.runs} ({match.liveSnapshot.nonStriker.balls}) · SR{' '}
                                   {match.liveSnapshot.nonStriker.strikeRate}
                                 </p>
@@ -557,16 +571,16 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                             )}
                           </div>
 
-                          <div className="bg-[#081529] border border-[#1F3352] p-3">
+                          <div className="rounded-md bg-[#081529] border border-[#1F3352] p-2.5 sm:p-3">
                             <p className="text-[10px] uppercase text-sky-400 font-display-sans font-bold">
                               Current Bowler
                             </p>
                             {match.liveSnapshot.currentBowler ? (
                               <>
-                                <p className="mt-1 font-display-sans font-bold text-sm text-white truncate">
+                                <p className="mt-0.5 sm:mt-1 font-display-sans font-bold text-xs sm:text-sm text-white truncate">
                                   {match.liveSnapshot.currentBowler.playerName}
                                 </p>
-                                <p className="mt-0.5 font-mono-data text-slate-300">
+                                <p className="mt-0.5 font-mono-data text-[11px] sm:text-xs text-slate-300">
                                   {match.liveSnapshot.currentBowler.oversDisplay}-{match.liveSnapshot.currentBowler.maidens}-
                                   {match.liveSnapshot.currentBowler.runsConceded}-{match.liveSnapshot.currentBowler.wickets} · Econ{' '}
                                   {match.liveSnapshot.currentBowler.economy}
@@ -577,13 +591,13 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                             )}
                           </div>
 
-                          <div className="bg-[#081529] border border-[#1F3352] p-3">
+                          <div className="rounded-md bg-[#081529] border border-[#1F3352] p-2.5 sm:p-3">
                             <p className="text-[10px] uppercase text-emerald-400 font-display-sans font-bold">
                               Partnership
                             </p>
                             {match.liveSnapshot.currentPartnership ? (
                               <>
-                                <p className="mt-1 font-mono-data font-bold text-sm text-white">
+                                <p className="mt-0.5 sm:mt-1 font-mono-data font-bold text-xs sm:text-sm text-white">
                                   {match.liveSnapshot.currentPartnership.runs} runs (
                                   {match.liveSnapshot.currentPartnership.balls} balls)
                                 </p>
@@ -601,7 +615,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         {/* Latest Delivery Highlight & Ball Timeline */}
                         {match.liveSnapshot.latestEvent && (
                           <div
-                            className={`p-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            className={`rounded-md p-2.5 sm:p-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${
                               match.liveSnapshot.latestEvent.isWicket
                                 ? 'bg-[#EF4444]/15 border-[#EF4444]/60'
                                 : match.liveSnapshot.latestEvent.isBoundarySix
@@ -611,9 +625,9 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 : 'bg-[#081529] border-[#1F3352]'
                             }`}
                           >
-                            <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                               <span
-                                className={`w-10 h-10 flex items-center justify-center font-mono-data font-bold text-sm shrink-0 ${
+                                className={`w-9 h-9 sm:w-10 sm:h-10 rounded flex items-center justify-center font-mono-data font-bold text-xs sm:text-sm shrink-0 ${
                                   match.liveSnapshot.latestEvent.isWicket
                                     ? 'bg-[#EF4444] text-white'
                                     : match.liveSnapshot.latestEvent.isBoundarySix
@@ -633,7 +647,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                     match.liveSnapshot.latestEvent.runsExtras}
                               </span>
                               <div className="min-w-0">
-                                <p className="font-mono-data text-[11px] text-[#D4AF37]">
+                                <p className="font-mono-data text-[11px] text-[#D4AF37] truncate">
                                   Over {match.liveSnapshot.latestEvent.overBallLabel} ·{' '}
                                   {match.liveSnapshot.latestEvent.bowlerName} to{' '}
                                   {match.liveSnapshot.latestEvent.strikerName}
@@ -644,7 +658,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-1.5 overflow-x-auto shrink-0">
+                            <div className="flex items-center gap-1.5 overflow-x-auto hud-scroll shrink-0">
                               {match.liveSnapshot.recentBalls.map((b) => {
                                 const label = b.isWicket
                                   ? 'W'
@@ -656,7 +670,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 return (
                                   <span
                                     key={b.sequenceIndex}
-                                    className={`min-w-[28px] h-7 px-1.5 flex items-center justify-center font-mono-data text-[11px] font-bold ${
+                                    className={`min-w-[28px] h-7 px-1.5 rounded flex items-center justify-center font-mono-data text-[11px] font-bold ${
                                       b.isWicket
                                         ? 'bg-[#EF4444] text-white'
                                         : b.isBoundarySix
@@ -695,15 +709,15 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
 
                     {/* Innings Selector & Detailed Match Tabs */}
                     {match.innings.length > 0 && displayedInnings && (
-                      <div className="bg-[#0B1B33] border border-[#1F3352] p-4 space-y-4">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1F3352] pb-3">
-                          <div className="flex items-center gap-1 bg-[#081529] border border-[#1F3352] p-1 overflow-x-auto">
+                      <div className="rounded-lg bg-[#0B1B33] border border-[#1F3352] p-3 sm:p-4 space-y-3 sm:space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 border-b border-[#1F3352] pb-2.5 sm:pb-3">
+                          <div className="flex items-center gap-1 rounded-md bg-[#081529] border border-[#1F3352] p-1 overflow-x-auto hud-scroll">
                             {match.innings.map((inn) => (
                               <button
                                 key={inn.inningsNumber}
                                 type="button"
                                 onClick={() => setActiveInningsTab(inn.inningsNumber)}
-                                className={`px-3 py-1.5 text-xs font-display-sans font-semibold whitespace-nowrap cursor-pointer tabular-nums ${
+                                className={`px-2.5 sm:px-3 py-1.5 rounded text-xs font-display-sans font-semibold whitespace-nowrap cursor-pointer tabular-nums ${
                                   displayedInnings.inningsNumber === inn.inningsNumber
                                     ? 'bg-[#D4AF37] text-[#0B1B33]'
                                     : 'text-slate-300 hover:text-white'
@@ -721,7 +735,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                             ))}
                           </div>
 
-                          <div className="flex items-center gap-1 bg-[#081529] border border-[#1F3352] p-1">
+                          <div className="flex items-center gap-1 rounded-md bg-[#081529] border border-[#1F3352] p-1 overflow-x-auto hud-scroll">
                             {(
                               [
                                 { key: 'scorecard', label: 'Batting & Bowling' },
@@ -733,7 +747,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 key={vt.key}
                                 type="button"
                                 onClick={() => setViewTab(vt.key)}
-                                className={`px-3 py-1.5 text-xs font-display-sans font-semibold cursor-pointer ${
+                                className={`px-2.5 sm:px-3 py-1.5 rounded text-xs font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
                                   viewTab === vt.key
                                     ? 'bg-[#1E40AF] text-white'
                                     : 'text-slate-300 hover:text-white'
@@ -746,10 +760,10 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         </div>
 
                         {viewTab === 'scorecard' && (
-                          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5">
                             {/* Batting Card */}
                             <div className="xl:col-span-7 overflow-x-auto">
-                              <table className="w-full text-left border-collapse text-xs">
+                              <table className="w-full min-w-[460px] text-left border-collapse text-xs">
                                 <thead>
                                   <tr className="bg-[#081529] text-slate-400 font-display-sans uppercase text-[10px] border-b border-[#1F3352]">
                                     <th className="py-2 px-2.5">Batter</th>
@@ -830,17 +844,17 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         )}
 
                         {viewTab === 'commentary' && (
-                          <div className="max-h-96 overflow-y-auto divide-y divide-[#1F3352] bg-[#081529] border border-[#1F3352]">
+                          <div className="max-h-96 overflow-y-auto hud-scroll divide-y divide-[#1F3352] rounded-md bg-[#081529] border border-[#1F3352]">
                             {[...displayedInnings.deliveries]
                               .reverse()
                               .slice(0, 60)
                               .map((d) => (
-                                <div key={d.sequenceIndex} className="p-3 flex items-start gap-3 text-xs">
-                                  <span className="font-mono-data font-bold text-[#D4AF37] w-11 shrink-0 tabular-nums">
+                                <div key={d.sequenceIndex} className="p-2.5 sm:p-3 flex items-start gap-2.5 sm:gap-3 text-xs">
+                                  <span className="font-mono-data font-bold text-[#D4AF37] w-10 sm:w-11 shrink-0 tabular-nums">
                                     {d.overBallLabel}
                                   </span>
                                   <span
-                                    className={`w-7 h-6 flex items-center justify-center font-mono-data font-bold shrink-0 ${
+                                    className={`w-7 h-6 rounded flex items-center justify-center font-mono-data font-bold shrink-0 ${
                                       d.isWicket
                                         ? 'bg-[#EF4444] text-white'
                                         : d.isBoundarySix
@@ -864,8 +878,8 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                         )}
 
                         {viewTab === 'overs' && (
-                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                            <div className="bg-[#081529] border border-[#1F3352] p-3 max-h-80 overflow-y-auto divide-y divide-[#1F3352]">
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+                            <div className="rounded-md bg-[#081529] border border-[#1F3352] p-3 max-h-80 overflow-y-auto hud-scroll divide-y divide-[#1F3352]">
                               <p className="font-display-sans text-xs font-bold uppercase text-[#D4AF37] pb-2">
                                 Over-by-Over Ledger
                               </p>
@@ -880,7 +894,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                       {ov.ballLabels.map((lbl, i) => (
                                         <span
                                           key={i}
-                                          className="px-1.5 py-0.5 bg-[#13294B] font-mono-data text-[10px] text-slate-200"
+                                          className="px-1.5 py-0.5 rounded bg-[#13294B] font-mono-data text-[10px] text-slate-200"
                                         >
                                           {lbl}
                                         </span>
@@ -894,8 +908,8 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                               ))}
                             </div>
 
-                            <div className="space-y-4">
-                              <div className="bg-[#081529] border border-[#1F3352] p-3">
+                            <div className="space-y-3 sm:space-y-4">
+                              <div className="rounded-md bg-[#081529] border border-[#1F3352] p-3">
                                 <p className="font-display-sans text-xs font-bold uppercase text-[#D4AF37] pb-2 border-b border-[#1F3352]">
                                   Fall of Wickets
                                 </p>
@@ -915,7 +929,7 @@ export function MatchCenterPage({ matchId }: { matchId: string }) {
                                 )}
                               </div>
 
-                              <div className="bg-[#081529] border border-[#1F3352] p-3">
+                              <div className="rounded-md bg-[#081529] border border-[#1F3352] p-3">
                                 <p className="font-display-sans text-xs font-bold uppercase text-emerald-400 pb-2 border-b border-[#1F3352]">
                                   Partnerships
                                 </p>
@@ -974,7 +988,7 @@ function TacticsCard({
   onApply: () => void;
 }) {
   return (
-    <div className="bg-[#0B1B33] border border-[#1F3352] p-4 space-y-3">
+    <div className="rounded-lg bg-[#0B1B33] border border-[#1F3352] p-3 sm:p-4 space-y-2.5 sm:space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1F3352] pb-2">
         <div className="flex items-center gap-2">
           <Sliders className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
@@ -989,14 +1003,14 @@ function TacticsCard({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs items-end">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 text-xs items-end">
         <div>
           <label className="block text-[11px] text-slate-300 mb-1">Batting Approach</label>
           <select
             disabled={!canAdjust}
             value={battingApproach}
             onChange={(e) => onChangeBatting(e.target.value as BattingApproach)}
-            className="w-full bg-[#081529] border border-[#243B61] px-3 py-2 text-white disabled:opacity-50"
+            className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white disabled:opacity-50"
           >
             <option value="Aggressive">Aggressive (Power Hitting)</option>
             <option value="Balanced">Balanced (Natural Tempo)</option>
@@ -1010,7 +1024,7 @@ function TacticsCard({
             disabled={!canAdjust}
             value={bowlingApproach}
             onChange={(e) => onChangeBowling(e.target.value as BowlingApproach)}
-            className="w-full bg-[#081529] border border-[#243B61] px-3 py-2 text-white disabled:opacity-50"
+            className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white disabled:opacity-50"
           >
             <option value="Balanced">Balanced Attack</option>
             <option value="Pace-focused">Pace-focused (Seam &amp; Bounce)</option>
@@ -1024,7 +1038,7 @@ function TacticsCard({
             disabled={!canAdjust}
             value={preferredBowlerId}
             onChange={(e) => onChangeBowler(e.target.value)}
-            className="w-full bg-[#081529] border border-[#243B61] px-3 py-2 text-white disabled:opacity-50"
+            className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white disabled:opacity-50"
           >
             <option value="">Captain&apos;s Auto Rotation</option>
             {bowlers.map((b) => (
@@ -1039,7 +1053,7 @@ function TacticsCard({
           type="button"
           disabled={!canAdjust || acting}
           onClick={onApply}
-          className="bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-45 text-[#0B1B33] font-display-sans font-bold text-xs py-2.5 px-4 min-h-[38px] cursor-pointer"
+          className="rounded-md bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-45 text-[#0B1B33] font-display-sans font-bold text-xs py-2.5 px-4 min-h-[38px] cursor-pointer"
         >
           Apply Tactical Orders
         </button>

@@ -86,8 +86,8 @@ export function translateAuctionError(err: unknown): string {
   return map[code] ?? code;
 }
 
-export function attachAuctionWebSocketServer(httpServer: HttpServer) {
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws/auction' });
+export function attachAuctionWebSocketServer(_httpServer: HttpServer) {
+  const wss = new WebSocketServer({ noServer: true });
   const clientsByRoom = new Map<string, Set<SocketClientMeta>>();
 
   function broadcastRoomSnapshot(roomId: string) {

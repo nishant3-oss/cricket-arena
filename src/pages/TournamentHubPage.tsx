@@ -26,6 +26,7 @@ import { GLOBAL_LEAGUES_PREVIEW } from '../data/phase01Catalog.ts';
 import { useRouter } from '../lib/router.tsx';
 import { useGameSettings } from '../context/GameSettingsContext.tsx';
 import { apiRequest, ApiError } from '../lib/api.ts';
+import { auctionSound } from '../lib/auctionAudio.ts';
 import type {
   CricketFormat,
   TournamentFormat,
@@ -186,6 +187,12 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
 
       setTournaments((prev) => prev.map((t) => (t.id === res.tournament.id ? res.tournament : t)));
 
+      if (res.tournament.status === 'completed') {
+        auctionSound.playVictoryFanfare();
+      } else {
+        auctionSound.playMilestone();
+      }
+
       const rewardMsg =
         res.rewardSummary && !res.rewardSummary.alreadyClaimed
           ? ` (+${res.rewardSummary.xpGranted} XP · +${res.rewardSummary.reputationGranted} Rep)`
@@ -253,10 +260,10 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
     <GameLayout title="Tournament Hub" hidePageHeader viewportLocked darkBackdrop>
       <div className="flex-1 min-h-0 flex flex-col bg-[#081529] text-white overflow-hidden">
         {/* Top Tournament Console Strip */}
-        <div className="shrink-0 bg-[#0B1B33] border-b border-[#1F3352] px-4 sm:px-6 lg:px-8 py-3">
-          <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="shrink-0 bg-[#0B1B33] border-b border-[#1F3352] px-2.5 sm:px-6 lg:px-8 py-2 sm:py-3">
+          <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
             {/* Season Switcher */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 lg:pb-0 hud-scroll">
               {tournaments.map((t) => {
                 const active = activeTournament?.id === t.id;
                 return (
@@ -264,7 +271,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                     key={t.id}
                     type="button"
                     onClick={() => handleSelectTournament(t.id)}
-                    className={`px-3 py-2 text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                    className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-md text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#D4AF37] text-[#0B1B33] border-[#D4AF37]'
                         : 'bg-[#081529] text-slate-200 border-[#243B61] hover:border-[#D4AF37]'
@@ -277,13 +284,13 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
               {activeTournament && !activeTournament.humanTeamKey && activeTournament.status === 'upcoming' && (
                 <button
                   type="button"
                   onClick={handleEnroll}
                   disabled={enrolling}
-                  className="inline-flex items-center gap-1.5 bg-[#16A34A] hover:bg-emerald-700 text-white font-display-sans font-bold text-xs px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] hover:bg-emerald-700 text-white font-display-sans font-bold text-xs px-3 sm:px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <Shield className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{enrolling ? 'Enrolling...' : 'Enroll My Franchise'}</span>
@@ -294,7 +301,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                 <button
                   type="button"
                   onClick={() => navigate(`/matches/${nextMatchTargetId}`)}
-                  className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-4 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 sm:px-4 py-2 min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Play Next Match</span>
@@ -306,7 +313,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                   type="button"
                   onClick={handleSimulateNext}
                   disabled={simulatingNext}
-                  className="inline-flex items-center gap-1.5 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-display-sans font-semibold text-xs px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-display-sans font-semibold text-xs px-3 sm:px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <Zap className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
                   <span>{simulatingNext ? 'Simulating...' : 'Sim Next Match'}</span>
@@ -316,7 +323,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
               <button
                 type="button"
                 onClick={() => setCreateOpen(true)}
-                className="inline-flex items-center gap-1.5 border border-[#243B61] hover:border-[#D4AF37] bg-[#081529] text-white font-display-sans font-semibold text-xs px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#243B61] hover:border-[#D4AF37] bg-[#081529] text-white font-display-sans font-semibold text-xs px-3 sm:px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
                 <span>New Tournament</span>
@@ -327,30 +334,30 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
 
         {/* Notices */}
         {notice && (
-          <div className="shrink-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+          <div className="shrink-0 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 lg:px-8 pt-2 sm:pt-3">
             <NotificationBanner dark notice={notice} onDismiss={() => setNotice(null)} />
           </div>
         )}
 
         {loading || !activeTournament ? (
-          <div className="flex-1 p-6 max-w-2xl mx-auto w-full flex items-center">
+          <div className="flex-1 p-4 sm:p-6 max-w-2xl mx-auto w-full flex items-center">
             <LoadingStateBlock dark label="Loading Tournament Schedule & Standings..." />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 gap-4 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 lg:px-8 py-2.5 sm:py-4 gap-2.5 sm:gap-4 overflow-hidden">
             {/* Season Headline & Segmented Tabs */}
-            <div className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#1F3352] pb-3">
+            <div className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3 border-b border-[#1F3352] pb-2 sm:pb-3">
               <div className="min-w-0">
-                <p className="font-display-sans text-[11px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
-                  {activeTournament.leagueName} · {activeTournament.seasonLabel} · {activeTournament.cricketFormat} ·{' '}
+                <p className="font-display-sans text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-[#D4AF37] truncate">
+                  Online Competitive · {activeTournament.leagueName} · {activeTournament.seasonLabel} · {activeTournament.cricketFormat} ·{' '}
                   {activeTournament.status.replace('_', ' ').toUpperCase()}
                 </p>
-                <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-white truncate">
+                <h1 className="font-editorial text-xl sm:text-3xl font-bold text-white truncate">
                   {activeTournament.name}
                 </h1>
               </div>
 
-              <div className="flex items-center gap-1 bg-[#0B1B33] border border-[#1F3352] p-1 overflow-x-auto shrink-0">
+              <div className="flex items-center gap-1 rounded-md bg-[#0B1B33] border border-[#1F3352] p-1 overflow-x-auto hud-scroll shrink-0">
                 {(
                   [
                     { key: 'standings', label: 'Points Table', icon: Trophy },
@@ -366,7 +373,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                       key={t.key}
                       type="button"
                       onClick={() => setTab(t.key)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                         active ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300 hover:text-white'
                       }`}
                     >
@@ -380,22 +387,22 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
 
             {/* Champion Trophy Ceremony Strip */}
             {activeTournament.status === 'completed' && activeTournament.championTeamName && (
-              <div className="shrink-0 bg-gradient-to-r from-[#13294B] via-[#0E2240] to-[#13294B] border border-[#D4AF37] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-11 h-11 bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
-                    <Crown className="w-6 h-6" aria-hidden="true" />
+              <div className="shrink-0 rounded-lg bg-gradient-to-r from-[#13294B] via-[#0E2240] to-[#13294B] border border-[#D4AF37] px-3.5 sm:px-5 py-2.5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-md bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
+                    <Crown className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
                   </div>
                   <div>
                     <p className="font-display-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
                       Tournament Champions Crowned
                     </p>
-                    <p className="font-editorial text-xl font-bold text-white">
+                    <p className="font-editorial text-lg sm:text-xl font-bold text-white">
                       {activeTournament.championTeamName}
                     </p>
                   </div>
                 </div>
                 {activeTournament.playerOfTournament && (
-                  <div className="flex items-center gap-3 border-t sm:border-t-0 sm:border-l border-[#243B61] pt-2 sm:pt-0 sm:pl-4">
+                  <div className="flex items-center gap-2.5 border-t sm:border-t-0 sm:border-l border-[#243B61] pt-2 sm:pt-0 sm:pl-4">
                     <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0" aria-hidden="true" />
                     <div className="text-xs">
                       <p className="text-slate-300 uppercase font-display-sans text-[10px]">
@@ -414,8 +421,8 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
             <div className="flex-1 min-h-0 overflow-y-auto hud-scroll pr-1">
               {/* 1. POINTS TABLE */}
               {tab === 'standings' && (
-                <div className="bg-[#0B1B33] border border-[#1F3352] overflow-hidden">
-                  <div className="px-4 py-3 border-b border-[#1F3352] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                <div className="bg-[#0B1B33] border border-[#1F3352] rounded-lg overflow-hidden">
+                  <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#1F3352] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
                     <span className="font-display-sans font-semibold text-white">
                       Standings · Top {activeTournament.qualificationSlots} Qualify
                     </span>
@@ -535,9 +542,9 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
 
               {/* 2. FIXTURES */}
               {tab === 'fixtures' && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-1 bg-[#0B1B33] border border-[#1F3352] p-1">
+                <div className="space-y-3 sm:space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center gap-1 rounded-md bg-[#0B1B33] border border-[#1F3352] p-1 overflow-x-auto hud-scroll">
                       {(
                         [
                           { key: 'all', label: 'All Fixtures' },
@@ -551,7 +558,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                           key={f.key}
                           type="button"
                           onClick={() => setFixtureFilter(f.key)}
-                          className={`px-3 py-1.5 text-xs font-display-sans font-semibold cursor-pointer ${
+                          className={`px-2.5 sm:px-3 py-1.5 rounded text-xs font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
                             fixtureFilter === f.key
                               ? 'bg-[#D4AF37] text-[#0B1B33]'
                               : 'text-slate-300 hover:text-white'
@@ -566,7 +573,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5">
                     {filteredMatches.map((m) => (
                       <FixtureCard
                         key={m.id}
@@ -580,11 +587,11 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
 
               {/* 3. OVERVIEW, TEAMS & BRACKET */}
               {tab === 'overview' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  <div className="lg:col-span-7 space-y-4">
-                    <div className="bg-[#0B1B33] border border-[#1F3352] p-4">
-                      <div className="flex items-center justify-between border-b border-[#1F3352] pb-2.5 mb-3">
-                        <h2 className="font-editorial text-lg font-bold text-white">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-5">
+                  <div className="lg:col-span-7 space-y-3 sm:space-y-4">
+                    <div className="bg-[#0B1B33] border border-[#1F3352] rounded-lg p-3 sm:p-4">
+                      <div className="flex items-center justify-between border-b border-[#1F3352] pb-2 mb-3">
+                        <h2 className="font-editorial text-base sm:text-lg font-bold text-white">
                           Participating Franchises ({activeTournament.teams.length})
                         </h2>
                         <span className="text-[11px] font-display-sans text-slate-400">
@@ -592,7 +599,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                         {activeTournament.teams.map((tm) => {
                           const selected = inspectedTeam?.teamKey === tm.teamKey;
                           return (
@@ -600,7 +607,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                               key={tm.teamKey}
                               type="button"
                               onClick={() => setInspectedTeamKey(tm.teamKey)}
-                              className={`text-left border p-3.5 transition-colors cursor-pointer ${
+                              className={`text-left rounded-md border p-3 sm:p-3.5 transition-colors cursor-pointer ${
                                 selected
                                   ? 'bg-[#13294B] border-[#D4AF37]'
                                   : 'bg-[#081529] border-[#1F3352] hover:border-[#3B82F6]'
@@ -609,7 +616,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <span
-                                    className="w-2.5 h-2.5 shrink-0"
+                                    className="w-2.5 h-2.5 rounded-xs shrink-0"
                                     style={{ backgroundColor: tm.accentHex }}
                                   />
                                   <span className="font-display-sans font-bold text-sm text-white truncate">
@@ -623,7 +630,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                               <p className="text-[11px] text-slate-400 mt-1">
                                 {tm.city} · {tm.groupName} · {tm.battingApproach} / {tm.bowlingApproach}
                               </p>
-                              <div className="mt-2.5 grid grid-cols-4 gap-2 text-center bg-[#0B1B33] p-2 text-[11px] tabular-nums">
+                              <div className="mt-2.5 grid grid-cols-4 gap-2 text-center rounded bg-[#0B1B33] p-2 text-[11px] tabular-nums">
                                 <div>
                                   <p className="text-[9px] text-slate-400 uppercase">OVR</p>
                                   <p className="font-mono-data font-bold text-[#D4AF37]">{tm.overallRating}</p>
@@ -653,8 +660,8 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                     </div>
 
                     {/* Playoff Bracket Progression */}
-                    <div className="bg-[#0B1B33] border border-[#1F3352] p-4">
-                      <h2 className="font-editorial text-lg font-bold text-white border-b border-[#1F3352] pb-2.5 mb-3">
+                    <div className="bg-[#0B1B33] border border-[#1F3352] rounded-lg p-3 sm:p-4">
+                      <h2 className="font-editorial text-base sm:text-lg font-bold text-white border-b border-[#1F3352] pb-2 mb-3">
                         Playoff Qualification &amp; Knockout Bracket
                       </h2>
                       {activeTournament.matches.some((m) => m.isPlayoffMatch) ? (
@@ -679,8 +686,8 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                   </div>
 
                   {/* Right: Selected Team XI Inspector */}
-                  <div className="lg:col-span-5 bg-[#0B1B33] border border-[#1F3352] p-4">
-                    <h2 className="font-editorial text-lg font-bold text-white border-b border-[#1F3352] pb-2.5 mb-3">
+                  <div className="lg:col-span-5 bg-[#0B1B33] border border-[#1F3352] rounded-lg p-3 sm:p-4">
+                    <h2 className="font-editorial text-base sm:text-lg font-bold text-white border-b border-[#1F3352] pb-2 mb-3">
                       {inspectedTeam
                         ? `${inspectedTeam.franchiseName} · Matchday XI`
                         : 'Select a Franchise to Inspect XI'}
@@ -720,9 +727,9 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
 
               {/* 4. CAPS & LEADERBOARDS */}
               {tab === 'leaderboards' && (
-                <div className="bg-[#0B1B33] border border-[#1F3352] p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1F3352] pb-3">
-                    <div className="flex items-center gap-1 bg-[#081529] border border-[#1F3352] p-1 overflow-x-auto">
+                <div className="bg-[#0B1B33] border border-[#1F3352] rounded-lg p-3 sm:p-4 space-y-3 sm:space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[#1F3352] pb-2.5 sm:pb-3">
+                    <div className="flex items-center gap-1 rounded-md bg-[#081529] border border-[#1F3352] p-1 overflow-x-auto hud-scroll">
                       {(
                         [
                           { key: 'runs', label: 'Orange Cap (Runs)' },
@@ -735,7 +742,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                           key={st.key}
                           type="button"
                           onClick={() => setStatTab(st.key)}
-                          className={`px-3 py-1.5 text-xs font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
+                          className={`px-2.5 sm:px-3 py-1.5 rounded text-xs font-display-sans font-semibold whitespace-nowrap cursor-pointer ${
                             statTab === st.key
                               ? 'bg-[#D4AF37] text-[#0B1B33]'
                               : 'text-slate-300 hover:text-white'
@@ -856,30 +863,30 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
       {/* Create New Tournament Modal */}
       {createOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Create Custom Tournament"
         >
-          <div className="bg-[#0B1B33] text-white border border-[#243B61] w-full max-w-lg shadow-2xl">
-            <div className="px-5 py-4 border-b border-[#1F3352] flex items-center justify-between">
+          <div className="bg-[#0B1B33] text-white border border-[#243B61] rounded-xl overflow-hidden w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-[#1F3352] flex items-center justify-between">
               <div>
                 <p className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
                   Custom Season Builder
                 </p>
-                <h2 className="font-editorial text-xl font-bold">Launch New Tournament</h2>
+                <h2 className="font-editorial text-lg sm:text-xl font-bold">Launch New Tournament</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close modal"
-                className="text-slate-300 hover:text-white p-1 cursor-pointer"
+                className="text-slate-300 hover:text-white p-1 rounded cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTournament} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleCreateTournament} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto hud-scroll">
               <div>
                 <label className="block font-display-sans font-semibold text-slate-200 mb-1">
                   Tournament Name
@@ -891,11 +898,11 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g., Champions Premier Cup"
-                  className="w-full bg-[#081529] border border-[#243B61] focus:border-[#D4AF37] px-3 py-2.5 text-white outline-none"
+                  className="w-full rounded-md bg-[#081529] border border-[#243B61] focus:border-[#D4AF37] px-3 py-2 text-white outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-display-sans font-semibold text-slate-200 mb-1">
                     Cricket Format
@@ -903,7 +910,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                   <select
                     value={newCricketFormat}
                     onChange={(e) => setNewCricketFormat(e.target.value as CricketFormat)}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2.5 text-white"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white"
                   >
                     <option value="T20">T20 (20 Overs)</option>
                     <option value="T10">T10 (10 Overs)</option>
@@ -919,7 +926,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                   <select
                     value={newLeagueCode}
                     onChange={(e) => setNewLeagueCode(e.target.value)}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2.5 text-white"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white"
                   >
                     {GLOBAL_LEAGUES_PREVIEW.map((lg) => (
                       <option key={lg.code} value={lg.code}>
@@ -930,7 +937,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-display-sans font-semibold text-slate-200 mb-1">
                     Structure
@@ -938,7 +945,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                   <select
                     value={newTournamentFormat}
                     onChange={(e) => setNewTournamentFormat(e.target.value as TournamentFormat)}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2.5 text-white"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white"
                   >
                     <option value="league_playoffs">League + Playoffs</option>
                     <option value="round_robin">Single Round-Robin</option>
@@ -959,7 +966,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                       setNewTeamCount(cnt);
                       if (newQualSlots > cnt) setNewQualSlots(cnt);
                     }}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2.5 text-white"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-3 py-2 text-white"
                   >
                     <option value={4}>4 Teams</option>
                     <option value={6}>6 Teams</option>
@@ -968,7 +975,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <div>
                   <label className="block font-display-sans font-semibold text-slate-200 mb-1">
                     Playoff Slots
@@ -979,7 +986,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                     max={newTeamCount}
                     value={newQualSlots}
                     onChange={(e) => setNewQualSlots(Number(e.target.value))}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2 text-white font-mono-data"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-2.5 sm:px-3 py-2 text-white font-mono-data"
                   />
                 </div>
                 <div>
@@ -992,7 +999,7 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                     max={12}
                     value={newWinPoints}
                     onChange={(e) => setNewWinPoints(Number(e.target.value))}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2 text-white font-mono-data"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-2.5 sm:px-3 py-2 text-white font-mono-data"
                   />
                 </div>
                 <div>
@@ -1005,23 +1012,23 @@ export function TournamentHubPage({ tournamentId }: { tournamentId?: string }) {
                     max={6}
                     value={newTiePoints}
                     onChange={(e) => setNewTiePoints(Number(e.target.value))}
-                    className="w-full bg-[#081529] border border-[#243B61] px-3 py-2 text-white font-mono-data"
+                    className="w-full rounded-md bg-[#081529] border border-[#243B61] px-2.5 sm:px-3 py-2 text-white font-mono-data"
                   />
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[#1F3352] flex justify-end gap-2.5">
+              <div className="pt-2.5 border-t border-[#1F3352] flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="border border-[#243B61] text-slate-300 px-4 py-2 font-display-sans font-semibold cursor-pointer"
+                  className="rounded-md border border-[#243B61] text-slate-300 px-4 py-2 min-h-[38px] font-display-sans font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] px-5 py-2 font-display-sans font-bold cursor-pointer disabled:opacity-60"
+                  className="rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] px-4 sm:px-5 py-2 min-h-[38px] font-display-sans font-bold cursor-pointer disabled:opacity-60"
                 >
                   {creating ? 'Generating Fixtures...' : 'Create & Generate Schedule'}
                 </button>
@@ -1046,7 +1053,7 @@ function FixtureCard({
 
   return (
     <div
-      className={`border p-4 flex flex-col justify-between gap-3 ${
+      className={`rounded-lg border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 ${
         match.involvesHuman
           ? 'bg-[#0E2240] border-[#D4AF37]/60'
           : 'bg-[#0B1B33] border-[#1F3352]'
@@ -1066,10 +1073,10 @@ function FixtureCard({
           </span>
         </div>
 
-        <div className="mt-2.5 space-y-1.5">
+        <div className="mt-2 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 shrink-0" style={{ backgroundColor: match.homeAccentHex }} />
+              <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: match.homeAccentHex }} />
               <span
                 className={`font-display-sans font-bold text-sm truncate ${
                   match.winnerTeamKey === match.homeTeamKey ? 'text-[#D4AF37]' : 'text-white'
@@ -1085,7 +1092,7 @@ function FixtureCard({
 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 shrink-0" style={{ backgroundColor: match.awayAccentHex }} />
+              <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: match.awayAccentHex }} />
               <span
                 className={`font-display-sans font-bold text-sm truncate ${
                   match.winnerTeamKey === match.awayTeamKey ? 'text-[#D4AF37]' : 'text-white'
@@ -1100,7 +1107,7 @@ function FixtureCard({
           </div>
         </div>
 
-        <p className="mt-2.5 text-[11px] text-slate-400">
+        <p className="mt-2 text-[11px] text-slate-400">
           {match.venueName} · {match.pitchType} · {match.weatherCondition}
         </p>
 
@@ -1111,14 +1118,14 @@ function FixtureCard({
         )}
       </div>
 
-      <div className="pt-2.5 border-t border-[#1F3352] flex items-center justify-between gap-2">
+      <div className="pt-2 border-t border-[#1F3352] flex items-center justify-between gap-2">
         <span className="text-[11px] text-slate-400 truncate">
           {match.playerOfMatchName ? `POTM: ${match.playerOfMatchName}` : match.involvesHuman ? 'Your Franchise Match' : 'AI Fixture'}
         </span>
         <button
           type="button"
           onClick={onEnter}
-          className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3 py-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3 py-1.5 min-h-[34px] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <span>{completed ? 'Scorecard' : live ? 'Resume Match' : 'Match Center'}</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

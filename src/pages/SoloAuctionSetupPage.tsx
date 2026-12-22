@@ -218,14 +218,23 @@ export function SoloAuctionSetupPage() {
   if (!player) return null;
 
   return (
-    <GameLayout title="Solo Auction Setup">
+    <GameLayout title="Solo Auction Setup · Casual / Practice (Unranked)">
       <form
         onSubmit={handleStartAuction}
         className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5"
       >
+        <div className="shrink-0 bg-[#0B1B33] border border-[#1F3352] text-slate-200 px-3 py-1.5 rounded-md text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <span className="font-display-sans font-bold uppercase tracking-wider text-[#F59E0B]">
+            Casual / Practice vs AI (Unranked)
+          </span>
+          <span className="text-slate-300">
+            Does not alter Competitive Rank MMR or Official Online League standings.
+          </span>
+        </div>
+
         {/* Top Step Bar */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2DDD3] px-3 py-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2DDD3] rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => navigate('/game-modes')}
@@ -234,7 +243,7 @@ export function SoloAuctionSetupPage() {
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Modes</span>
             </button>
-            <div className="flex items-center gap-1 overflow-x-auto">
+            <div className="flex items-center gap-1 overflow-x-auto hud-scroll">
               {(
                 [
                   { id: 'club', label: '1. Club' },
@@ -247,7 +256,7 @@ export function SoloAuctionSetupPage() {
                   key={t.id}
                   type="button"
                   onClick={() => setStep(t.id)}
-                  className={`px-3 py-1.5 text-xs font-display-sans font-bold whitespace-nowrap cursor-pointer border ${
+                  className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-display-sans font-bold whitespace-nowrap cursor-pointer border ${
                     t.id === 'review' ? 'lg:hidden [@media(max-height:500px)]:hidden' : ''
                   } ${
                     step === t.id
@@ -275,21 +284,21 @@ export function SoloAuctionSetupPage() {
         )}
 
         {/* Main 2-Col Viewport Lock */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-3 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-2.5 sm:gap-3 overflow-hidden">
           {/* Left Configuration Panel */}
           <EditorialCard
-            className={`lg:col-span-8 [@media(max-height:500px)]:col-span-8 min-h-0 flex-col overflow-hidden p-3.5 sm:p-5 ${
+            className={`lg:col-span-8 [@media(max-height:500px)]:col-span-8 min-h-0 flex-col overflow-hidden rounded-lg p-3 sm:p-5 ${
               step === 'review' ? 'hidden lg:flex [@media(max-height:500px)]:flex' : 'flex'
             }`}
           >
             <div className="flex-1 min-h-0 overflow-y-auto hud-scroll pr-1">
               {step === 'club' && (
-                <div className="space-y-4">
+                <div className="space-y-3.5 sm:space-y-4">
                   <div>
                     <p className="font-display-sans text-[10px] uppercase tracking-widest text-[#1E40AF] font-bold">
                       Step 1 · Franchise Identity
                     </p>
-                    <h2 className="font-editorial text-xl font-bold text-[#0B1B33]">
+                    <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#0B1B33]">
                       Confirm Your Bidding Club
                     </h2>
                   </div>
@@ -614,12 +623,12 @@ export function SoloAuctionSetupPage() {
             </div>
 
             {/* Bottom Step Nav Bar */}
-            <div className="shrink-0 pt-3 mt-2 border-t border-[#E2DDD3] flex items-center justify-between gap-2">
+            <div className="shrink-0 pt-2.5 sm:pt-3 mt-2 border-t border-[#E2DDD3] flex items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={step === 'club'}
                 onClick={() => setStep(step === 'ai' ? 'league' : 'club')}
-                className="px-3.5 min-h-[40px] border border-[#CBD5E1] text-xs font-display-sans font-semibold text-[#0B1B33] disabled:opacity-40 cursor-pointer"
+                className="px-3 sm:px-3.5 min-h-[38px] border border-[#CBD5E1] rounded-md text-xs font-display-sans font-semibold text-[#0B1B33] disabled:opacity-40 cursor-pointer"
               >
                 Previous Step
               </button>
@@ -628,7 +637,7 @@ export function SoloAuctionSetupPage() {
                   <button
                     type="button"
                     onClick={() => setStep(step === 'club' ? 'league' : 'ai')}
-                    className="inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-[#1E40AF] text-white text-xs font-display-sans font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[38px] bg-[#1E40AF] text-white rounded-md text-xs font-display-sans font-bold cursor-pointer"
                   >
                     <span>Next Step</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -641,7 +650,7 @@ export function SoloAuctionSetupPage() {
           {/* Right Rules Verification & Launch Panel */}
           <EditorialCard
             dark
-            className={`lg:col-span-4 [@media(max-height:500px)]:col-span-4 min-h-0 flex-col justify-between p-4 sm:p-5 overflow-hidden ${
+            className={`lg:col-span-4 [@media(max-height:500px)]:col-span-4 min-h-0 flex-col justify-between rounded-lg p-3.5 sm:p-5 overflow-hidden ${
               step === 'review'
                 ? 'flex'
                 : 'hidden lg:flex [@media(max-height:500px)]:flex'
@@ -703,7 +712,7 @@ export function SoloAuctionSetupPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full inline-flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs sm:text-sm min-h-[44px] px-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                className="w-full inline-flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs sm:text-sm min-h-[40px] sm:min-h-[44px] px-4 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <Gavel className="w-4 h-4" aria-hidden="true" />
                 <span>{submitting ? 'Preparing Auction Hall...' : 'Enter Live Auction'}</span>
@@ -715,7 +724,7 @@ export function SoloAuctionSetupPage() {
                   type="button"
                   onClick={handleSaveDraft}
                   disabled={savingDraft}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 border border-white/25 hover:border-white text-white font-display-sans font-semibold text-xs min-h-[38px] px-3 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 border border-white/25 hover:border-white text-white font-display-sans font-semibold text-xs min-h-[36px] sm:min-h-[38px] px-3 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
                 >
                   <Save className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
                   <span>{savingDraft ? 'Saving...' : 'Save Preset'}</span>

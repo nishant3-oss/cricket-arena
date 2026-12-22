@@ -191,6 +191,41 @@ class AuctionSoundEngine {
     this.playTone(293.66, 0.18, 'sine', 0.05, 0);
     this.playTone(220, 0.25, 'sine', 0.05, 0.16);
   }
+
+  public playMatchStart(): void {
+    this.playTone(392, 0.12, 'triangle', 0.055, 0);
+    this.playTone(523.25, 0.14, 'triangle', 0.06, 0.11);
+    this.playTone(659.25, 0.22, 'sine', 0.065, 0.23);
+  }
+
+  public playBoundaryFour(): void {
+    this.playTone(587.33, 0.09, 'triangle', 0.06, 0);
+    this.playTone(783.99, 0.16, 'sine', 0.065, 0.08);
+  }
+
+  public playBoundarySix(): void {
+    this.playTone(523.25, 0.09, 'triangle', 0.065, 0);
+    this.playTone(659.25, 0.1, 'triangle', 0.07, 0.08);
+    this.playTone(1046.5, 0.22, 'sine', 0.075, 0.16);
+  }
+
+  public playWicket(): void {
+    this.playTone(246.94, 0.12, 'sawtooth', 0.05, 0);
+    this.playTone(185, 0.22, 'triangle', 0.065, 0.1);
+  }
+
+  public playMilestone(): void {
+    this.playTone(523.25, 0.1, 'sine', 0.05, 0);
+    this.playTone(659.25, 0.1, 'sine', 0.055, 0.09);
+    this.playTone(783.99, 0.22, 'sine', 0.06, 0.18);
+  }
+
+  public playVictoryFanfare(): void {
+    this.playTone(523.25, 0.11, 'triangle', 0.055, 0);
+    this.playTone(659.25, 0.11, 'triangle', 0.06, 0.1);
+    this.playTone(783.99, 0.12, 'triangle', 0.065, 0.2);
+    this.playTone(1046.5, 0.3, 'sine', 0.075, 0.31);
+  }
 }
 
 export const auctionSound = new AuctionSoundEngine();

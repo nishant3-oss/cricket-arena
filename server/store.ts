@@ -13,6 +13,7 @@ import type {
 } from '../src/types/domain.ts';
 import { playerStore } from './playerStore.ts';
 import { auctionEngine } from './auctionEngine.ts';
+import { competitiveRankStore } from './competitiveRankStore.ts';
 
 let activeTournamentCountProvider: (() => number) | null = null;
 export function registerActiveTournamentCountProvider(fn: () => number) {
@@ -348,7 +349,47 @@ class ArenaDataStore {
   // ---- Players ----
   private toPublicPlayer(record: StoredPlayerRecord): UserProfile {
     const { passwordHash: _omit, ...profile } = record;
-    return profile;
+    return {
+      ...profile,
+      competitiveProfile: competitiveRankStore.getSnapshot(record.id),
+    };
+  }
+
+  searchPublicOwners(query?: string, excludeUserId?: string): Array<{
+    userId: string;
+    displayName: string;
+    franchiseName: string;
+    franchiseCity: string;
+    franchiseEmblem: string;
+    ownerLevel: number;
+  }> {
+    const q = (query ?? '').trim().toLowerCase();
+    const out: Array<{
+      userId: string;
+      displayName: string;
+      franchiseName: string;
+      franchiseCity: string;
+      franchiseEmblem: string;
+      ownerLevel: number;
+    }> = [];
+    for (const p of this.players.values()) {
+      if (p.accountStatus !== 'active') continue;
+      if (excludeUserId && p.id === excludeUserId) continue;
+      const franchiseName = p.franchiseName || `${p.displayName} XI`;
+      if (q) {
+        const hay = `${p.displayName} ${franchiseName} ${p.franchiseCity ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      out.push({
+        userId: p.id,
+        displayName: p.displayName,
+        franchiseName,
+        franchiseCity: p.franchiseCity || p.preferredRegion || 'Global',
+        franchiseEmblem: p.franchiseEmblem || 'crown',
+        ownerLevel: p.careerLevel,
+      });
+    }
+    return out.slice(0, 40);
   }
 
   findPlayerByEmail(email: string): StoredPlayerRecord | undefined {
@@ -813,7 +854,7 @@ class ArenaDataStore {
         activeUsers: activeUsers.length,
         totalAdmins: this.admins.size,
         auditEventsCount: this.auditLogs.length,
-        totalLeaguesPreview: 6,
+        totalLeaguesPreview: 11,
         totalPlayers: playerCounts.total,
         publishedPlayers: playerCounts.published,
         draftPlayers: playerCounts.draft,

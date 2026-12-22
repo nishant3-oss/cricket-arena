@@ -420,7 +420,7 @@ export function FranchisePlayingXIPage() {
               <button
                 type="button"
                 onClick={() => setMobilePane('lineup')}
-                className={`flex-1 py-2 min-h-[40px] text-xs font-display-sans font-bold cursor-pointer ${
+                className={`flex-1 py-2 min-h-[38px] rounded-md text-xs font-display-sans font-bold cursor-pointer ${
                   mobilePane === 'lineup' ? 'bg-[#0B1B33] text-white' : 'bg-white border border-[#E2DDD3] text-[#475569]'
                 }`}
               >
@@ -429,7 +429,7 @@ export function FranchisePlayingXIPage() {
               <button
                 type="button"
                 onClick={() => setMobilePane('pool')}
-                className={`flex-1 py-2 min-h-[40px] text-xs font-display-sans font-bold cursor-pointer ${
+                className={`flex-1 py-2 min-h-[38px] rounded-md text-xs font-display-sans font-bold cursor-pointer ${
                   mobilePane === 'pool' ? 'bg-[#0B1B33] text-white' : 'bg-white border border-[#E2DDD3] text-[#475569]'
                 }`}
               >
@@ -437,10 +437,10 @@ export function FranchisePlayingXIPage() {
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 overflow-hidden">
               {/* LEFT: Squad Pool */}
               <EditorialCard
-                className={`lg:col-span-5 p-3.5 flex-col min-h-0 overflow-hidden ${
+                className={`lg:col-span-5 rounded-lg p-3 sm:p-3.5 flex-col min-h-0 overflow-hidden ${
                   mobilePane === 'pool' ? 'flex' : 'hidden lg:flex'
                 }`}
               >
@@ -457,7 +457,7 @@ export function FranchisePlayingXIPage() {
                     type="button"
                     onClick={handleAutoSelectBestXI}
                     disabled={assignments.length === 0}
-                    className="inline-flex items-center gap-1 bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 rounded-md bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1.5 min-h-[34px] cursor-pointer disabled:opacity-40 whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Auto-Fill Best XI</span>
@@ -465,12 +465,12 @@ export function FranchisePlayingXIPage() {
                 </div>
 
                 {assignments.length === 0 ? (
-                  <div className="mt-3 p-4 bg-[#F8F6F0] border border-[#E2DDD3] text-xs text-[#475569]">
+                  <div className="mt-3 rounded-md p-4 bg-[#F8F6F0] border border-[#E2DDD3] text-xs text-[#475569]">
                     Your active franchise squad is empty. Complete an auction first to select a Playing XI.
                     <button
                       type="button"
                       onClick={() => navigate('/auctions/solo')}
-                      className="mt-3 block bg-[#0B1B33] text-white font-display-sans font-bold px-3 py-2 cursor-pointer"
+                      className="mt-3 block rounded-md bg-[#0B1B33] text-white font-display-sans font-bold px-3.5 py-2 min-h-[38px] cursor-pointer"
                     >
                       Enter Solo Auction
                     </button>
@@ -492,7 +492,7 @@ export function FranchisePlayingXIPage() {
                                 <span className="font-mono text-[10px] text-[#B45309] shrink-0">[OS]</span>
                               )}
                               {injured && (
-                                <span className="inline-flex items-center gap-0.5 bg-[#EF4444]/15 text-[#B91C1C] font-mono text-[9px] font-bold px-1.5 py-0.5 shrink-0">
+                                <span className="inline-flex items-center gap-0.5 rounded bg-[#EF4444]/15 text-[#B91C1C] font-mono text-[9px] font-bold px-1.5 py-0.5 shrink-0">
                                   <Activity className="w-2.5 h-2.5" aria-hidden="true" />
                                   {med.injuryStatus}
                                 </span>
@@ -506,7 +506,7 @@ export function FranchisePlayingXIPage() {
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             {inXI ? (
-                              <span className="font-mono text-[10px] font-bold text-[#16A34A] px-2 py-1 border border-[#16A34A]">
+                              <span className="rounded font-mono text-[10px] font-bold text-[#16A34A] px-2 py-1 border border-[#16A34A]">
                                 IN XI
                               </span>
                             ) : (
@@ -516,7 +516,7 @@ export function FranchisePlayingXIPage() {
                                   disabled={Boolean(injured)}
                                   onClick={() => addPlayerToXI(a)}
                                   title={injured ? 'Player is medically ineligible' : 'Add to Playing XI'}
-                                  className="bg-[#0B1B33] hover:bg-[#1E40AF] disabled:opacity-40 text-white font-display-sans font-semibold text-[11px] px-2 py-1 cursor-pointer"
+                                  className="rounded-md bg-[#0B1B33] hover:bg-[#1E40AF] disabled:opacity-40 text-white font-display-sans font-semibold text-[11px] px-2 py-1 cursor-pointer"
                                 >
                                   + XI
                                 </button>
@@ -524,7 +524,7 @@ export function FranchisePlayingXIPage() {
                                   type="button"
                                   disabled={Boolean(injured)}
                                   onClick={() => toggleSubstitute(a.id)}
-                                  className={`border text-[11px] font-display-sans font-semibold px-2 py-1 disabled:opacity-40 cursor-pointer ${
+                                  className={`rounded-md border text-[11px] font-display-sans font-semibold px-2 py-1 disabled:opacity-40 cursor-pointer ${
                                     isSub
                                       ? 'border-[#1E40AF] bg-[#1E40AF]/10 text-[#1E40AF]'
                                       : 'border-[#CBD5E1] text-[#475569]'
@@ -540,7 +540,7 @@ export function FranchisePlayingXIPage() {
                                       setSubstituteIds((p) => p.filter((id) => id !== a.id));
                                       setImpactId(isImpact ? null : a.id);
                                     }}
-                                    className={`border text-[11px] font-display-sans font-semibold px-2 py-1 disabled:opacity-40 cursor-pointer ${
+                                    className={`rounded-md border text-[11px] font-display-sans font-semibold px-2 py-1 disabled:opacity-40 cursor-pointer ${
                                       isImpact
                                         ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#0B1B33]'
                                         : 'border-[#CBD5E1] text-[#475569]'
@@ -561,12 +561,12 @@ export function FranchisePlayingXIPage() {
 
               {/* RIGHT: Lineup Builder & Batting Order */}
               <div
-                className={`lg:col-span-7 flex-col gap-2.5 min-h-0 overflow-hidden ${
+                className={`lg:col-span-7 flex-col gap-2 sm:gap-2.5 min-h-0 overflow-hidden ${
                   mobilePane === 'lineup' ? 'flex' : 'hidden lg:flex'
                 }`}
               >
                 {/* Presets + Rule Checklist */}
-                <EditorialCard className="shrink-0 p-3 space-y-2.5">
+                <EditorialCard className="shrink-0 rounded-lg p-2.5 sm:p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 overflow-x-auto hud-scroll">
                       {lineups.map((l) => (
@@ -574,7 +574,7 @@ export function FranchisePlayingXIPage() {
                           key={l.id}
                           type="button"
                           onClick={() => selectExistingLineup(l)}
-                          className={`px-2.5 py-1 border text-[11px] font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-md border text-[11px] font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                             selectedLineupId === l.id
                               ? 'bg-[#0B1B33] text-white border-[#0B1B33]'
                               : 'bg-white text-[#475569] border-[#CBD5E1]'
@@ -586,7 +586,7 @@ export function FranchisePlayingXIPage() {
                       <button
                         type="button"
                         onClick={handleNewPreset}
-                        className="inline-flex items-center gap-1 px-2 py-1 border border-dashed border-[#1E40AF] text-[#1E40AF] text-[11px] font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-[#1E40AF] text-[#1E40AF] text-[11px] font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" aria-hidden="true" />
                         <span>New Lineup</span>
@@ -601,7 +601,7 @@ export function FranchisePlayingXIPage() {
                       onChange={(e) => setLineupName(e.target.value)}
                       maxLength={50}
                       aria-label="Lineup Preset Name"
-                      className="sm:col-span-2 px-2.5 py-1.5 border border-[#CBD5E1] text-xs text-[#0B1B33]"
+                      className="sm:col-span-2 px-2.5 py-1.5 border border-[#CBD5E1] rounded-md text-xs text-[#0B1B33]"
                     />
                     <label className="flex items-center gap-2 text-xs text-[#0B1B33] cursor-pointer">
                       <input
@@ -614,7 +614,7 @@ export function FranchisePlayingXIPage() {
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2 bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 text-[11px] tabular-nums">
+                  <div className="grid grid-cols-4 gap-2 rounded-md bg-[#F8F6F0] border border-[#E2DDD3] px-2.5 py-1.5 text-[11px] tabular-nums">
                     <div>
                       <span className="text-[#475569]">XI:</span>{' '}
                       <strong className={slots.length === rules.playingXISize ? 'text-[#16A34A]' : 'text-[#B91C1C]'}>
@@ -654,7 +654,7 @@ export function FranchisePlayingXIPage() {
                   </div>
 
                   {(liveValidation.errors.length > 0 || serverErrors.length > 0) && (
-                    <div className="px-2.5 py-1.5 bg-[#EF4444]/10 border border-[#EF4444] text-[11px] text-[#991B1B] flex flex-wrap gap-x-4 gap-y-0.5">
+                    <div className="px-2.5 py-1.5 rounded-md bg-[#EF4444]/10 border border-[#EF4444] text-[11px] text-[#991B1B] flex flex-wrap gap-x-4 gap-y-0.5">
                       {(serverErrors.length > 0 ? serverErrors : liveValidation.errors).map((err) => (
                         <span key={err} className="inline-flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -665,7 +665,7 @@ export function FranchisePlayingXIPage() {
                   )}
 
                   {liveValidation.errors.length === 0 && slots.length === rules.playingXISize && (
-                    <div className="px-2.5 py-1.5 bg-[#16A34A]/10 border border-[#16A34A] text-[11px] text-[#166534] flex items-center gap-1.5">
+                    <div className="px-2.5 py-1.5 rounded-md bg-[#16A34A]/10 border border-[#16A34A] text-[11px] text-[#166534] flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Lineup satisfies all league &amp; medical eligibility regulations.</span>
                     </div>
@@ -673,7 +673,7 @@ export function FranchisePlayingXIPage() {
                 </EditorialCard>
 
                 {/* Batting Order Slots */}
-                <EditorialCard className="flex-1 min-h-0 p-3.5 flex flex-col overflow-hidden">
+                <EditorialCard className="flex-1 min-h-0 rounded-lg p-3 sm:p-3.5 flex flex-col overflow-hidden">
                   <div className="shrink-0 flex items-center justify-between border-b border-[#E2DDD3] pb-2 mb-2">
                     <div className="flex items-center gap-2">
                       <ClipboardList className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
@@ -685,7 +685,7 @@ export function FranchisePlayingXIPage() {
                       type="button"
                       disabled={saving}
                       onClick={() => void handleSaveLineup()}
-                      className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 py-1.5 cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 py-1.5 min-h-[36px] cursor-pointer disabled:opacity-50"
                     >
                       <Save className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{saving ? 'Validating...' : 'Save Playing XI'}</span>
@@ -715,8 +715,8 @@ export function FranchisePlayingXIPage() {
                             }}
                             className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-[#F8F6F0]/70 px-1"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 h-5 bg-[#0B1B33] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-5 h-5 rounded bg-[#0B1B33] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                                 {slot.order}
                               </span>
                               <div className="min-w-0">
@@ -739,7 +739,7 @@ export function FranchisePlayingXIPage() {
                               <button
                                 type="button"
                                 onClick={() => setCaptain(slot.assignmentId)}
-                                className={`px-1.5 py-0.5 border font-mono text-[10px] font-bold cursor-pointer ${
+                                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold cursor-pointer ${
                                   slot.isCaptain
                                     ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0B1B33]'
                                     : 'border-[#CBD5E1] text-[#475569]'
@@ -750,7 +750,7 @@ export function FranchisePlayingXIPage() {
                               <button
                                 type="button"
                                 onClick={() => setViceCaptain(slot.assignmentId)}
-                                className={`px-1.5 py-0.5 border font-mono text-[10px] font-bold cursor-pointer ${
+                                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold cursor-pointer ${
                                   slot.isViceCaptain
                                     ? 'bg-[#1E40AF] border-[#1E40AF] text-white'
                                     : 'border-[#CBD5E1] text-[#475569]'
@@ -761,7 +761,7 @@ export function FranchisePlayingXIPage() {
                               <button
                                 type="button"
                                 onClick={() => toggleFlag(slot.assignmentId, 'isWicketkeeper')}
-                                className={`px-1.5 py-0.5 border font-mono text-[10px] font-bold cursor-pointer ${
+                                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold cursor-pointer ${
                                   slot.isWicketkeeper
                                     ? 'bg-[#16A34A] border-[#16A34A] text-white'
                                     : 'border-[#CBD5E1] text-[#475569]'
@@ -772,7 +772,7 @@ export function FranchisePlayingXIPage() {
                               <button
                                 type="button"
                                 onClick={() => toggleFlag(slot.assignmentId, 'isBowlingOption')}
-                                className={`px-1.5 py-0.5 border font-mono text-[10px] font-bold cursor-pointer ${
+                                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold cursor-pointer ${
                                   slot.isBowlingOption
                                     ? 'bg-[#0B1B33] border-[#0B1B33] text-white'
                                     : 'border-[#CBD5E1] text-[#475569]'
@@ -786,7 +786,7 @@ export function FranchisePlayingXIPage() {
                                 disabled={idx === 0}
                                 onClick={() => moveSlot(idx, idx - 1)}
                                 aria-label="Move up batting order"
-                                className="p-1 border border-[#CBD5E1] text-[#0B1B33] disabled:opacity-30 cursor-pointer"
+                                className="p-1 rounded border border-[#CBD5E1] text-[#0B1B33] disabled:opacity-30 cursor-pointer"
                               >
                                 <ArrowUp className="w-3 h-3" />
                               </button>
@@ -795,7 +795,7 @@ export function FranchisePlayingXIPage() {
                                 disabled={idx === slots.length - 1}
                                 onClick={() => moveSlot(idx, idx + 1)}
                                 aria-label="Move down batting order"
-                                className="p-1 border border-[#CBD5E1] text-[#0B1B33] disabled:opacity-30 cursor-pointer"
+                                className="p-1 rounded border border-[#CBD5E1] text-[#0B1B33] disabled:opacity-30 cursor-pointer"
                               >
                                 <ArrowDown className="w-3 h-3" />
                               </button>
@@ -803,7 +803,7 @@ export function FranchisePlayingXIPage() {
                                 type="button"
                                 onClick={() => removeFromXI(slot.assignmentId)}
                                 aria-label="Remove from Playing XI"
-                                className="p-1 border border-[#EF4444]/60 text-[#B91C1C] cursor-pointer"
+                                className="p-1 rounded border border-[#EF4444]/60 text-[#B91C1C] cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>

@@ -13,6 +13,7 @@ import {
 import { EditorialCard, NotificationBanner, type BannerNotice } from '../ui/EditorialPrimitives.tsx';
 import { formatAuctionMoney } from '../../lib/auctionRules.ts';
 import { apiRequest, ApiError } from '../../lib/api.ts';
+import { auctionSound } from '../../lib/auctionAudio.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import type { AuctionRoomState, ChallengeAttemptRecord } from '../../types/domain.ts';
 
@@ -61,6 +62,7 @@ export function AuctionResultsView({
       );
       await refreshPlayerSession();
       await onRefreshRoom();
+      auctionSound.playMilestone();
       setNotice({
         type: 'success',
         title: 'Challenge Reward Credited',
@@ -80,7 +82,7 @@ export function AuctionResultsView({
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
       {/* Top Bar + Tabs */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2DDD3] px-3 py-2">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2DDD3] rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -95,7 +97,7 @@ export function AuctionResultsView({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 bg-[#F8F6F0] border border-[#E2DDD3] p-0.5">
+        <div className="flex items-center gap-1 bg-[#F8F6F0] border border-[#E2DDD3] rounded-md p-0.5">
           {(
             [
               { id: 'summary', label: 'Summary' },
@@ -107,7 +109,7 @@ export function AuctionResultsView({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 text-xs font-display-sans font-bold cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded text-xs font-display-sans font-bold cursor-pointer whitespace-nowrap ${
                 tab === t.id ? 'bg-[#0B1B33] text-[#D4AF37]' : 'text-[#475569]'
               }`}
             >
@@ -125,13 +127,13 @@ export function AuctionResultsView({
 
       {/* Tab Content */}
       {tab === 'summary' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto hud-scroll">
-          <EditorialCard dark className="shrink-0 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3 overflow-y-auto hud-scroll">
+          <EditorialCard dark className="shrink-0 rounded-lg p-3.5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
             <div>
               <p className="font-display-sans text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
                 Final Hammer · Official Auction Ledger
               </p>
-              <h2 className="mt-1 font-editorial text-xl sm:text-2xl font-bold text-white">
+              <h2 className="mt-1 font-editorial text-lg sm:text-2xl font-bold text-white">
                 {room.summary.title}
               </h2>
               <p className="mt-1 text-xs sm:text-sm text-slate-300">

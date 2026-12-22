@@ -67,30 +67,30 @@ function PlayerScoutModal({
   const p = lot.player;
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0B1B33]/75 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0B1B33]/75 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Scouting dossier for ${p.fullName}`}
     >
-      <div className="bg-white border border-[#0B1B33] w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl">
-        <div className="bg-[#0B1B33] text-white px-6 py-4 flex items-center justify-between">
+      <div className="bg-white border border-[#0B1B33] rounded-xl overflow-hidden w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl">
+        <div className="bg-[#0B1B33] text-white px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between shrink-0">
           <div>
-            <p className="font-mono text-[11px] text-[#D4AF37] uppercase tracking-widest">
+            <p className="font-mono text-[10px] sm:text-[11px] text-[#D4AF37] uppercase tracking-widest">
               {p.playerCode} · Lot #{lot.lotOrder}
             </p>
-            <h3 className="font-editorial text-xl font-bold mt-0.5">{p.fullName}</h3>
+            <h3 className="font-editorial text-lg sm:text-xl font-bold mt-0.5">{p.fullName}</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-300 hover:text-white p-1 cursor-pointer"
+            className="text-slate-300 hover:text-white p-1.5 rounded-md cursor-pointer"
             aria-label="Close scouting dossier"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-3.5 sm:p-6 space-y-4 overflow-y-auto hud-scroll">
           <div className="flex items-start gap-4">
             <PlayerAvatar
               photoUrl={p.photoUrl}
@@ -198,23 +198,28 @@ function AutoBidModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0B1B33]/75 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0B1B33]/75 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Configure Auto-Bid Limit"
     >
-      <div className="bg-white border border-[#0B1B33] w-full max-w-md shadow-2xl">
-        <div className="bg-[#0B1B33] text-white px-5 py-4 flex items-center justify-between">
+      <div className="bg-white border border-[#0B1B33] rounded-xl overflow-hidden w-full max-w-md shadow-2xl">
+        <div className="bg-[#0B1B33] text-white px-4 sm:px-5 py-3 sm:py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
-            <h3 className="font-editorial text-lg font-bold">Auto-Bid Protection</h3>
+            <h3 className="font-editorial text-base sm:text-lg font-bold">Auto-Bid Protection</h3>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-300 hover:text-white cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close auto-bid modal"
+            className="text-slate-300 hover:text-white p-1 rounded-md cursor-pointer"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-3.5 sm:space-y-4">
           <p className="text-xs text-[#475569] leading-relaxed">
             Automatically bid only the minimum required increment for <strong>{lot.player.fullName}</strong> when
             outbid, stopping strictly at your ceiling or server purse/squad reserve limit.
@@ -1019,7 +1024,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
           />
         </div>
         {/* Top Control & Status Bar */}
-        <div className="shrink-0 bg-[#0B1B33] text-white border border-[#1F3352] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 bg-[#0B1B33] text-white border border-[#1F3352] rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -1218,7 +1223,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
               <EditorialCard className="flex-1 min-h-0 flex flex-col overflow-hidden border-[#0B1B33]">
                 {/* Lot Dual Clocks & Stage Header */}
                 <div
-                  className={`px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-white ${
+                  className={`px-3 sm:px-5 py-2 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-white ${
                     isPaused
                       ? 'bg-[#B45309]'
                       : isFinalCall
@@ -1226,7 +1231,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                         : 'bg-[#0B1B33]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono">
                     <span className="font-bold text-[#D4AF37]">
                       LOT #{currentLot.lotOrder} OF {room.lots.length}
                     </span>
@@ -1236,10 +1241,10 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-4 font-mono tabular-nums">
+                  <div className="flex items-center gap-3 sm:gap-4 font-mono tabular-nums">
                     <div className="text-right">
                       <p className="text-[9px] uppercase tracking-wider text-slate-300">Lot Horizon</p>
-                      <p className="text-xs font-semibold text-white">
+                      <p className="text-[11px] sm:text-xs font-semibold text-white">
                         {isPaused ? '--:--' : formatClockDuration(lotRemainingSeconds)}
                       </p>
                     </div>
@@ -1247,7 +1252,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                       <p className="text-[9px] uppercase tracking-wider text-[#D4AF37]">
                         {activeStage === 'final_call' ? 'Final Call' : 'Bid Window'}
                       </p>
-                      <p className="text-lg font-bold leading-none">
+                      <p className="text-sm sm:text-lg font-bold leading-none">
                         {isPaused ? 'PAUSED' : `${effectiveResponseSeconds.toFixed(1)}s`}
                       </p>
                     </div>
@@ -1291,8 +1296,8 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                 </div>
 
                 {/* Auctioneer Presentation & AI Deliberation Cue */}
-                <div className="px-5 py-2.5 bg-[#F8F6F0] border-b border-[#E2DDD3] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <p className="font-editorial italic font-semibold text-[#0B1B33]">
+                <div className="px-3 sm:px-5 py-2 bg-[#F8F6F0] border-b border-[#E2DDD3] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <p className="font-editorial italic font-semibold text-[#0B1B33] text-xs sm:text-sm">
                     “{room.auctioneerCall || TIMELINE_STAGE_LABELS[activeStage].description}”
                   </p>
                   {typeof room.aiThinkingCount === 'number' && room.aiThinkingCount > 0 && (
@@ -1303,9 +1308,9 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                 </div>
 
                 {/* Player Stage Content */}
-                <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3.5 sm:p-5 space-y-3.5">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
+                <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3 sm:p-5 space-y-3 sm:space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+                    <div className="flex items-start gap-3 sm:gap-4">
                       <PlayerAvatar
                         photoUrl={currentLot.player.photoUrl}
                         name={currentLot.player.fullName}
@@ -1313,29 +1318,29 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                         tier={currentLot.player.market.playerTier}
                         size="xl"
                       />
-                      <div>
-                        <p className="font-mono text-[11px] uppercase tracking-wider text-[#1E40AF] font-semibold">
+                      <div className="min-w-0">
+                        <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-[#1E40AF] font-semibold">
                           {currentLot.player.market.playerTier} Tier · {currentLot.player.market.overseasClassification}
                         </p>
-                        <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#0B1B33] mt-0.5">
+                        <h2 className="font-editorial text-xl sm:text-2xl lg:text-3xl font-bold text-[#0B1B33] mt-0.5 truncate">
                           {currentLot.player.fullName}
                         </h2>
-                        <p className="text-xs sm:text-sm text-[#475569] mt-1">
+                        <p className="text-xs sm:text-sm text-[#475569] mt-0.5 sm:mt-1">
                           {currentLot.player.primaryRole} · {currentLot.player.nationality} · Age{' '}
                           {currentLot.player.age}
                         </p>
-                        <p className="text-xs text-[#475569] mt-0.5">
+                        <p className="text-[11px] sm:text-xs text-[#475569] mt-0.5">
                           {currentLot.player.battingHand} · {currentLot.player.bowlingStyle}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                      <div className="bg-[#0B1B33] text-white px-4 py-2 text-center">
-                        <p className="text-[10px] font-display-sans uppercase tracking-widest text-[#D4AF37]">
+                      <div className="bg-[#0B1B33] text-white rounded-md px-3 sm:px-4 py-1.5 sm:py-2 text-center">
+                        <p className="text-[9px] sm:text-[10px] font-display-sans uppercase tracking-widest text-[#D4AF37]">
                           OVR Rating
                         </p>
-                        <p className="font-mono text-2xl font-bold tabular-nums">
+                        <p className="font-mono text-lg sm:text-2xl font-bold tabular-nums">
                           {currentLot.player.ratings.overallRating}
                         </p>
                       </div>
@@ -1344,7 +1349,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                         <button
                           type="button"
                           onClick={() => void toggleShortlist(currentLot.playerId)}
-                          className="inline-flex items-center gap-1 border border-[#CBD5E1] hover:border-[#D4AF37] px-2.5 py-1.5 text-xs font-display-sans font-semibold text-[#0B1B33] cursor-pointer"
+                          className="inline-flex items-center gap-1 border border-[#CBD5E1] hover:border-[#D4AF37] rounded-md px-2.5 py-1.5 text-xs font-display-sans font-semibold text-[#0B1B33] cursor-pointer"
                         >
                           <Star
                             className={`w-3.5 h-3.5 ${
@@ -1356,7 +1361,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                         <button
                           type="button"
                           onClick={() => setScoutLot(currentLot)}
-                          className="inline-flex items-center gap-1 border border-[#CBD5E1] hover:border-[#0B1B33] px-2.5 py-1.5 text-xs font-display-sans font-semibold text-[#0B1B33] cursor-pointer"
+                          className="inline-flex items-center gap-1 border border-[#CBD5E1] hover:border-[#0B1B33] rounded-md px-2.5 py-1.5 text-xs font-display-sans font-semibold text-[#0B1B33] cursor-pointer"
                         >
                           <Info className="w-3.5 h-3.5 text-[#1E40AF]" />
                           <span>Dossier</span>
@@ -1366,55 +1371,55 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                   </div>
 
                   {/* Key Skill Metrics */}
-                  <div className="grid grid-cols-4 gap-2.5 bg-[#F8F6F0] border border-[#E2DDD3] p-3 text-center">
+                  <div className="grid grid-cols-4 gap-2 sm:gap-2.5 bg-[#F8F6F0] border border-[#E2DDD3] rounded-lg p-2.5 sm:p-3 text-center">
                     <div>
                       <p className="text-[10px] uppercase text-[#475569]">Batting</p>
-                      <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                      <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                         {currentLot.player.ratings.battingRating}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-[#475569]">Bowling</p>
-                      <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                      <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                         {currentLot.player.ratings.bowlingRating}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-[#475569]">Fielding</p>
-                      <p className="font-mono text-base font-bold text-[#0B1B33] tabular-nums">
+                      <p className="font-mono text-sm sm:text-base font-bold text-[#0B1B33] tabular-nums">
                         {currentLot.player.ratings.fieldingRating}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-[#475569]">Form</p>
-                      <p className="font-mono text-base font-bold text-[#16A34A] tabular-nums">
+                      <p className="font-mono text-sm sm:text-base font-bold text-[#16A34A] tabular-nums">
                         {currentLot.player.form.currentForm}
                       </p>
                     </div>
                   </div>
 
                   {/* Current Bid Banner */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-[#E2DDD3] pt-4">
-                    <div className="p-4 bg-[#F8F6F0] border border-[#E2DDD3]">
-                      <p className="text-[11px] uppercase tracking-wider text-[#475569] font-display-sans font-semibold">
-                        Base Reserve Price
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 border-t border-[#E2DDD3] pt-3 sm:pt-4">
+                    <div className="p-2.5 sm:p-4 bg-[#F8F6F0] border border-[#E2DDD3] rounded-lg">
+                      <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#475569] font-display-sans font-semibold">
+                        Base Reserve
                       </p>
-                      <p className="font-mono text-xl font-bold text-[#0B1B33] mt-1 tabular-nums">
+                      <p className="font-mono text-base sm:text-xl font-bold text-[#0B1B33] mt-0.5 sm:mt-1 tabular-nums">
                         {formatAuctionMoney(currentLot.basePrice, currency)}
                       </p>
                     </div>
 
-                    <div className="p-4 bg-[#0B1B33] text-white">
-                      <p className="text-[11px] uppercase tracking-wider text-[#D4AF37] font-display-sans font-semibold">
-                        {currentLot.currentBid > 0 ? 'Highest Active Bid' : 'Opening Bid Required'}
+                    <div className="p-2.5 sm:p-4 bg-[#0B1B33] text-white rounded-lg">
+                      <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#D4AF37] font-display-sans font-semibold">
+                        {currentLot.currentBid > 0 ? 'Highest Bid' : 'Opening Bid'}
                       </p>
-                      <p className="font-mono text-xl font-bold text-white mt-1 tabular-nums">
+                      <p className="font-mono text-base sm:text-xl font-bold text-white mt-0.5 sm:mt-1 tabular-nums">
                         {formatAuctionMoney(
                           currentLot.currentBid > 0 ? currentLot.currentBid : currentLot.basePrice,
                           currency,
                         )}
                       </p>
-                      <p className="text-xs text-slate-300 mt-0.5 truncate">
+                      <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 truncate">
                         {currentLot.highestBidderName
                           ? `Held by ${currentLot.highestBidderName}`
                           : 'No bids placed yet'}
@@ -1563,7 +1568,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
 
         {/* Mobile Touch Action Bar (Pinned inside flex layout, never overlaps bottom nav) */}
         {myFranchise && currentLot && (
-          <div className="shrink-0 lg:hidden bg-[#0B1B33] border border-[#D4AF37] px-3 py-2">
+          <div className="shrink-0 lg:hidden bg-[#0B1B33] border border-[#D4AF37] rounded-lg px-2.5 py-2">
             {!bidCheck.ok && bidCheck.reason && (
               <p className="text-[10px] text-[#F59E0B] font-display-sans truncate mb-1">
                 {bidCheck.reason}
@@ -1574,7 +1579,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                 type="button"
                 disabled={!bidCheck.ok}
                 onClick={() => void placeBid(nextBidAmount)}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#D4AF37] text-[#0B1B33] font-display-sans font-bold text-xs min-h-[44px] px-3 whitespace-nowrap shrink-0 cursor-pointer disabled:bg-slate-600 disabled:text-slate-300"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#D4AF37] text-[#0B1B33] font-display-sans font-bold text-xs min-h-[42px] px-3 rounded-md whitespace-nowrap shrink-0 cursor-pointer disabled:bg-slate-600 disabled:text-slate-300"
               >
                 <Gavel className="w-4 h-4" aria-hidden="true" />
                 <span>
@@ -1587,7 +1592,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
               <button
                 type="button"
                 onClick={() => setShowAutoBidModal(true)}
-                className="inline-flex items-center justify-center border border-[#2A4166] bg-[#122645] text-white font-display-sans font-semibold text-xs min-h-[44px] px-3 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center border border-[#2A4166] bg-[#122645] text-white font-display-sans font-semibold text-xs min-h-[42px] px-3 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                 aria-label="Configure Auto-Bid"
               >
                 <Zap className={`w-4 h-4 ${room.myAutoBid?.isActive ? 'text-[#16A34A]' : 'text-[#D4AF37]'}`} />
@@ -1600,7 +1605,7 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                   currentLot.highestFranchiseId === myFranchise.id
                 }
                 onClick={() => void passLot()}
-                className="inline-flex items-center justify-center border border-white/25 text-white font-display-sans font-semibold text-xs min-h-[44px] px-3 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+                className="inline-flex items-center justify-center border border-white/25 text-white font-display-sans font-semibold text-xs min-h-[42px] px-3 rounded-md whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
               >
                 Pass
               </button>

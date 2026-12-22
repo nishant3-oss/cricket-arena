@@ -101,7 +101,7 @@ export function GameSettingsPage() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === item.id
                     ? 'bg-[#0B1B33] text-white'
                     : 'bg-white border border-[#E2DDD3] text-[#475569] hover:text-[#0B1B33]'
@@ -114,12 +114,12 @@ export function GameSettingsPage() {
           })}
         </div>
 
-        <EditorialCard className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto hud-scroll">
+        <EditorialCard className="flex-1 min-h-0 p-3.5 sm:p-5 overflow-y-auto hud-scroll">
           {tab === 'audio' && (
-            <div className="space-y-5 max-w-2xl">
-              <div className="flex items-center justify-between border-b border-[#E2DDD3] pb-3">
+            <div className="space-y-4 sm:space-y-5 max-w-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E2DDD3] pb-3">
                 <div>
-                  <h3 className="font-editorial text-xl font-bold text-[#0B1B33]">Arena Audio Engine</h3>
+                  <h3 className="font-editorial text-lg sm:text-xl font-bold text-[#0B1B33]">Arena Audio Engine</h3>
                   <p className="text-xs text-[#475569]">
                     Control ambient stadium soundscapes, auction gavel SFX, and speech commentary.
                   </p>
@@ -127,7 +127,7 @@ export function GameSettingsPage() {
                 <button
                   type="button"
                   onClick={() => void handlePatch({ soundMuted: !s.soundMuted }, 'Master Mute')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-display-sans font-bold border cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3.5 min-h-[36px] text-xs font-display-sans font-bold border cursor-pointer ${
                     s.soundMuted
                       ? 'bg-[#EF4444]/10 border-[#EF4444] text-[#B91C1C]'
                       : 'bg-[#16A34A]/10 border-[#16A34A] text-[#166534]'
@@ -206,7 +206,7 @@ export function GameSettingsPage() {
                       key={sc}
                       type="button"
                       onClick={() => void handlePatch({ interfaceScale: sc }, 'Interface Scale')}
-                      className={`p-2.5 border capitalize cursor-pointer ${
+                      className={`rounded-md p-2 min-h-[38px] border capitalize cursor-pointer ${
                         s.interfaceScale === sc
                           ? 'bg-[#0B1B33] border-[#0B1B33] text-white font-bold'
                           : 'bg-white border-[#CBD5E1] text-[#475569]'
@@ -226,7 +226,7 @@ export function GameSettingsPage() {
                       key={lvl}
                       type="button"
                       onClick={() => void handlePatch({ animationLevel: lvl }, 'Animation Density')}
-                      className={`p-2.5 border capitalize cursor-pointer ${
+                      className={`rounded-md p-2 min-h-[38px] border capitalize cursor-pointer ${
                         s.animationLevel === lvl
                           ? 'bg-[#0B1B33] border-[#0B1B33] text-white font-bold'
                           : 'bg-white border-[#CBD5E1] text-[#475569]'
@@ -239,7 +239,7 @@ export function GameSettingsPage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-center justify-between p-3 bg-[#F8F6F0] border border-[#E2DDD3] cursor-pointer">
+                <label className="flex items-center justify-between rounded-md p-3 bg-[#F8F6F0] border border-[#E2DDD3] cursor-pointer">
                   <span className="font-display-sans font-semibold text-[#0B1B33]">Reduced Motion Mode</span>
                   <input
                     type="checkbox"
@@ -249,7 +249,7 @@ export function GameSettingsPage() {
                   />
                 </label>
 
-                <label className="flex items-center justify-between p-3 bg-[#F8F6F0] border border-[#E2DDD3] cursor-pointer">
+                <label className="flex items-center justify-between rounded-md p-3 bg-[#F8F6F0] border border-[#E2DDD3] cursor-pointer">
                   <span className="font-display-sans font-semibold text-[#0B1B33]">High-Contrast HUD</span>
                   <input
                     type="checkbox"
@@ -272,7 +272,7 @@ export function GameSettingsPage() {
                       'Broadcast Language',
                     )
                   }
-                  className="w-full sm:w-64 px-3 py-2 border border-[#CBD5E1] bg-white text-[#0B1B33]"
+                  className="w-full sm:w-64 rounded-md px-3 py-2 min-h-[38px] border border-[#CBD5E1] bg-white text-[#0B1B33]"
                 >
                   <option value="en">International English (USD)</option>
                   <option value="en-GB">British English</option>
@@ -403,7 +403,7 @@ export function GameSettingsPage() {
                     value={franchiseTagline}
                     onChange={(e) => setFranchiseTagline(e.target.value)}
                     maxLength={120}
-                    className="w-full px-3 py-2 border border-[#CBD5E1] text-sm text-[#0B1B33]"
+                    className="w-full rounded-md px-3 py-2 min-h-[38px] border border-[#CBD5E1] text-sm text-[#0B1B33]"
                   />
                 </div>
               </div>
@@ -411,7 +411,7 @@ export function GameSettingsPage() {
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="inline-flex items-center gap-2 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-bold text-xs px-5 py-2.5 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-bold text-xs px-5 min-h-[38px] cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-4 h-4 text-[#D4AF37]" aria-hidden="true" />
                 <span>{savingProfile ? 'Saving...' : 'Save Charter'}</span>

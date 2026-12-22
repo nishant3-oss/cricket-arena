@@ -191,7 +191,7 @@ export function FranchiseTrainingMedicalPage() {
         <FranchiseHqHeader
           rightMeta={
             purse && (
-              <div className="bg-[#081529]/90 border border-[#243B61] px-3 py-1.5 flex items-center gap-4 text-xs">
+              <div className="bg-[#081529]/90 border border-[#243B61] rounded-md px-2.5 sm:px-3 py-1.5 flex items-center gap-3 sm:gap-4 text-xs">
                 <div>
                   <p className="text-[9px] uppercase text-slate-400">Training Lv</p>
                   <p className="font-mono font-bold text-[#D4AF37] tabular-nums">Lv.{trainFac?.level ?? 1}</p>
@@ -222,13 +222,13 @@ export function FranchiseTrainingMedicalPage() {
             <LoadingStateBlock label="Loading Training & Medical Center..." />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-2.5 overflow-hidden">
             {/* Switch Tabs */}
-            <div className="shrink-0 flex items-center gap-1.5 border-b border-[#E2DDD3] pb-1.5">
+            <div className="shrink-0 flex items-center gap-1.5 border-b border-[#E2DDD3] pb-1.5 overflow-x-auto hud-scroll">
               <button
                 type="button"
                 onClick={() => setActiveTab('training')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-md text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === 'training'
                     ? 'bg-[#0B1B33] text-white'
                     : 'bg-white border border-[#E2DDD3] text-[#475569]'
@@ -240,7 +240,7 @@ export function FranchiseTrainingMedicalPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('medical')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-display-sans font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-md text-xs font-display-sans font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === 'medical'
                     ? 'bg-[#0B1B33] text-white'
                     : 'bg-white border border-[#E2DDD3] text-[#475569]'
@@ -252,14 +252,14 @@ export function FranchiseTrainingMedicalPage() {
             </div>
 
             {activeTab === 'training' ? (
-              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 overflow-y-auto lg:overflow-hidden hud-scroll">
                 {/* Drill Configurator */}
-                <EditorialCard className="lg:col-span-6 p-4 flex flex-col min-h-0 overflow-hidden">
-                  <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-3">
+                <EditorialCard className="lg:col-span-6 rounded-lg p-3 sm:p-4 flex flex-col lg:min-h-0 lg:overflow-hidden">
+                  <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2.5">
                     <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                       Skill &amp; Conditioning Lab
                     </p>
-                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">Commission Training Session</h3>
+                    <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">Commission Training Session</h3>
                   </div>
 
                   {assignments.length === 0 ? (
@@ -267,7 +267,7 @@ export function FranchiseTrainingMedicalPage() {
                       Sign players to your Franchise HQ squad in an auction before running training drills.
                     </p>
                   ) : (
-                    <div className="flex-1 min-h-0 overflow-y-auto hud-scroll space-y-3.5 pr-1">
+                    <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto hud-scroll space-y-3 pr-1">
                       <div>
                         <label className="block text-xs font-display-sans font-semibold text-[#0B1B33] mb-1">
                           Select Squad Player
@@ -275,7 +275,7 @@ export function FranchiseTrainingMedicalPage() {
                         <select
                           value={selectedPlayerId}
                           onChange={(e) => setSelectedPlayerId(e.target.value)}
-                          className="w-full px-3 py-2 border border-[#CBD5E1] bg-white text-xs text-[#0B1B33]"
+                          className="w-full px-3 py-2 border border-[#CBD5E1] rounded-md bg-white text-xs text-[#0B1B33]"
                         >
                           {assignments.map((a) => {
                             const med = medical.find((m) => m.playerId === a.player.id);
@@ -299,7 +299,7 @@ export function FranchiseTrainingMedicalPage() {
                               key={prog.key}
                               type="button"
                               onClick={() => setSelectedFocus(prog.key)}
-                              className={`p-2 border text-left text-xs cursor-pointer ${
+                              className={`p-2 rounded-md border text-left text-xs cursor-pointer ${
                                 selectedFocus === prog.key
                                   ? 'border-[#1E40AF] bg-[#1E40AF]/10 font-bold text-[#0B1B33]'
                                   : 'border-[#E2DDD3] bg-white text-[#475569]'
@@ -318,13 +318,13 @@ export function FranchiseTrainingMedicalPage() {
                         <p className="text-xs font-display-sans font-semibold text-[#0B1B33] mb-1.5">
                           Drill Intensity
                         </p>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                           {(['Light', 'Standard', 'Intense'] as TrainingIntensity[]).map((lvl) => (
                             <button
                               key={lvl}
                               type="button"
                               onClick={() => setIntensity(lvl)}
-                              className={`p-2 border text-center text-xs cursor-pointer ${
+                              className={`p-2 rounded-md border text-center text-xs cursor-pointer ${
                                 intensity === lvl
                                   ? 'border-[#0B1B33] bg-[#0B1B33] text-white font-bold'
                                   : 'border-[#E2DDD3] bg-white text-[#475569]'
@@ -336,7 +336,7 @@ export function FranchiseTrainingMedicalPage() {
                         </div>
                       </div>
 
-                      <div className="p-3 bg-[#F8F6F0] border border-[#E2DDD3] flex items-center justify-between text-xs">
+                      <div className="p-2.5 sm:p-3 rounded-md bg-[#F8F6F0] border border-[#E2DDD3] flex items-center justify-between text-xs">
                         <span className="text-[#475569]">
                           Session Cost ({intensity}) · Cap {config?.maxSessionsPerCycle ?? 6}/cycle
                         </span>
@@ -349,7 +349,7 @@ export function FranchiseTrainingMedicalPage() {
                         type="button"
                         disabled={running || !selectedPlayerId}
                         onClick={() => void handleRunTraining()}
-                        className="w-full inline-flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs py-2.5 cursor-pointer disabled:opacity-50"
+                        className="w-full rounded-md inline-flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs py-2.5 min-h-[38px] cursor-pointer disabled:opacity-50"
                       >
                         <Sparkles className="w-4 h-4" aria-hidden="true" />
                         <span>{running ? 'Running Drill...' : 'Execute Training Session'}</span>
@@ -359,25 +359,25 @@ export function FranchiseTrainingMedicalPage() {
                 </EditorialCard>
 
                 {/* Training Log Feed */}
-                <EditorialCard className="lg:col-span-6 p-4 flex flex-col min-h-0 overflow-hidden">
+                <EditorialCard className="lg:col-span-6 rounded-lg p-3 sm:p-4 flex flex-col lg:min-h-0 lg:overflow-hidden">
                   <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2">
                     <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                       Session Telemetry
                     </p>
-                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">Development Ledger</h3>
+                    <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">Development Ledger</h3>
                   </div>
 
                   {logs.length === 0 ? (
                     <p className="text-xs text-[#475569]">No training sessions logged in this cycle yet.</p>
                   ) : (
-                    <div className="flex-1 min-h-0 overflow-y-auto hud-scroll divide-y divide-[#E2DDD3] pr-1">
+                    <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto hud-scroll divide-y divide-[#E2DDD3] pr-1">
                       {logs.map((log) => (
-                        <div key={log.id} className="py-2.5 text-xs space-y-1">
+                        <div key={log.id} className="py-2 text-xs space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-display-sans font-bold text-[#0B1B33]">
                               {log.playerName} · {log.focusLabel}
                             </span>
-                            <span className="font-mono text-[11px] text-[#475569] tabular-nums">
+                            <span className="font-mono text-[11px] text-[#475569] tabular-nums shrink-0">
                               {log.intensity} · {formatAuctionMoney(log.costAmount, log.currency)}
                             </span>
                           </div>
@@ -389,13 +389,13 @@ export function FranchiseTrainingMedicalPage() {
                 </EditorialCard>
               </div>
             ) : (
-              <EditorialCard className="flex-1 min-h-0 p-4 flex flex-col overflow-hidden">
-                <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-3 flex flex-wrap items-center justify-between gap-2">
+              <EditorialCard className="flex-1 min-h-0 rounded-lg p-3 sm:p-4 flex flex-col overflow-hidden">
+                <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                       Sports Medicine Clinic
                     </p>
-                    <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
+                    <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                       Squad Fitness, Fatigue &amp; Injury Recovery
                     </h3>
                   </div>
@@ -409,11 +409,11 @@ export function FranchiseTrainingMedicalPage() {
                 {medical.length === 0 ? (
                   <p className="text-xs text-[#475569]">No active squad players in medical registry.</p>
                 ) : (
-                  <div className="flex-1 min-h-0 overflow-y-auto hud-scroll grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pr-1 content-start">
+                  <div className="flex-1 min-h-0 overflow-y-auto hud-scroll grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 pr-1 content-start">
                     {medical.map((m) => {
                       const busy = medActionId === m.playerId;
                       return (
-                        <div key={m.playerId} className="border border-[#E2DDD3] bg-[#F8F6F0]/60 p-3 flex flex-col justify-between gap-2.5 text-xs">
+                        <div key={m.playerId} className="rounded-lg border border-[#E2DDD3] bg-[#F8F6F0]/60 p-2.5 sm:p-3 flex flex-col justify-between gap-2 text-xs">
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
@@ -421,7 +421,7 @@ export function FranchiseTrainingMedicalPage() {
                                 <p className="text-[11px] text-[#475569]">{m.primaryRole}</p>
                               </div>
                               <span
-                                className={`px-2 py-0.5 font-mono text-[10px] font-bold shrink-0 ${
+                                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold shrink-0 ${
                                   m.injuryStatus === 'Fit'
                                     ? 'bg-[#16A34A]/15 text-[#166534]'
                                     : !m.eligibleForXI
@@ -442,13 +442,13 @@ export function FranchiseTrainingMedicalPage() {
                               </p>
                             )}
 
-                            <div className="mt-2.5 space-y-1.5">
+                            <div className="mt-2 space-y-1.5">
                               <div>
                                 <div className="flex justify-between text-[10px]">
                                   <span className="text-[#475569]">Fitness</span>
                                   <span className="font-mono font-bold text-[#0B1B33] tabular-nums">{m.fitnessScore}%</span>
                                 </div>
-                                <div className="h-1.5 bg-[#E2DDD3]">
+                                <div className="h-1.5 rounded-full bg-[#E2DDD3] overflow-hidden">
                                   <div className="h-full bg-[#16A34A]" style={{ width: `${m.fitnessScore}%` }} />
                                 </div>
                               </div>
@@ -457,7 +457,7 @@ export function FranchiseTrainingMedicalPage() {
                                   <span className="text-[#475569]">Fatigue Load</span>
                                   <span className="font-mono font-bold text-[#0B1B33] tabular-nums">{m.fatigueScore}%</span>
                                 </div>
-                                <div className="h-1.5 bg-[#E2DDD3]">
+                                <div className="h-1.5 rounded-full bg-[#E2DDD3] overflow-hidden">
                                   <div
                                     className={`h-full ${m.fatigueScore >= 65 ? 'bg-[#EF4444]' : 'bg-[#F59E0B]'}`}
                                     style={{ width: `${m.fatigueScore}%` }}
@@ -474,7 +474,7 @@ export function FranchiseTrainingMedicalPage() {
                               type="button"
                               disabled={busy}
                               onClick={() => void handleRestPlayer(m.playerId)}
-                              className="flex-1 inline-flex items-center justify-center gap-1 border border-[#0B1B33] hover:bg-[#0B1B33] hover:text-white text-[#0B1B33] font-display-sans font-semibold text-[11px] py-1.5 cursor-pointer disabled:opacity-40"
+                              className="flex-1 rounded-md inline-flex items-center justify-center gap-1 border border-[#0B1B33] hover:bg-[#0B1B33] hover:text-white text-[#0B1B33] font-display-sans font-semibold text-[11px] py-1.5 min-h-[34px] cursor-pointer disabled:opacity-40"
                             >
                               <Activity className="w-3 h-3" aria-hidden="true" />
                               <span>Rest</span>
@@ -483,7 +483,7 @@ export function FranchiseTrainingMedicalPage() {
                               type="button"
                               disabled={busy || m.injuryStatus === 'Fit'}
                               onClick={() => void handleRehabPlayer(m.playerId)}
-                              className="flex-1 inline-flex items-center justify-center gap-1 bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-[11px] py-1.5 cursor-pointer disabled:opacity-40"
+                              className="flex-1 rounded-md inline-flex items-center justify-center gap-1 bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-[11px] py-1.5 min-h-[34px] cursor-pointer disabled:opacity-40"
                             >
                               <HeartPulse className="w-3 h-3" aria-hidden="true" />
                               <span>Rehab</span>

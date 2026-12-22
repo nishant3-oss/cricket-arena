@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { PlayerRole, PlayerTier } from '../../types/domain.ts';
 
 function getInitials(name: string): string {
@@ -26,6 +26,10 @@ export function PlayerAvatar({
 }) {
   const [imgError, setImgError] = useState(false);
 
+  useEffect(() => {
+    setImgError(false);
+  }, [photoUrl]);
+
   const dims = {
     sm: 'w-9 h-9 text-xs',
     md: 'w-11 h-11 text-xs',
@@ -49,10 +53,12 @@ export function PlayerAvatar({
 
   if (photoUrl && !imgError) {
     return (
-      <div className={`${dims} shrink-0 border ${accentBorder} bg-[#0B1B33] overflow-hidden`}>
+      <div className={`${dims} shrink-0 rounded-md border ${accentBorder} bg-[#0B1B33] overflow-hidden`}>
         <img
           src={photoUrl}
           alt={name}
+          decoding="async"
+          loading="lazy"
           onError={() => setImgError(true)}
           className="w-full h-full object-cover"
         />
@@ -74,7 +80,7 @@ export function PlayerAvatar({
 
   return (
     <div
-      className={`${dims} shrink-0 border ${accentBorder} bg-gradient-to-br ${bgGradient} flex flex-col items-center justify-center relative overflow-hidden select-none`}
+      className={`${dims} shrink-0 rounded-md border ${accentBorder} bg-gradient-to-br ${bgGradient} flex flex-col items-center justify-center relative overflow-hidden select-none`}
       aria-label={`${name} avatar`}
     >
       <svg

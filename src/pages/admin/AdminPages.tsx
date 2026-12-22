@@ -33,6 +33,10 @@ import type {
   AdminUser,
   AuditLogEntry,
   AuditSeverity,
+  OfficialLeagueSeason,
+  OnlineLeagueStatus,
+  PlayerReportRecord,
+  PlayerReportStatus,
   SystemSetting,
   UserProfile,
 } from '../../types/domain.ts';
@@ -357,17 +361,25 @@ export function AdminDashboardPage() {
 
 export function AdminUsersPage() {
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [reports, setReports] = useState<PlayerReportRecord[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
+  const [busyReportId, setBusyReportId] = useState<string | null>(null);
 
   const loadUsers = useCallback(async (q: string) => {
     setLoading(true);
     try {
-      const res = await apiRequest<{ users: UserProfile[] }>(
-        `/api/admin/users?search=${encodeURIComponent(q)}`,
-      );
-      setUsers(res.users);
+      const [usersRes, reportsRes] = await Promise.all([
+        apiRequest<{ users: UserProfile[] }>(
+          `/api/admin/users?search=${encodeURIComponent(q)}`,
+        ),
+        apiRequest<{ reports: PlayerReportRecord[] }>('/api/admin/moderation/reports').catch(() => ({
+          reports: [] as PlayerReportRecord[],
+        })),
+      ]);
+      setUsers(usersRes.users);
+      setReports(reportsRes.reports);
     } catch (err) {
       setNotice({
         type: 'error',
@@ -377,6 +389,36 @@ export function AdminUsersPage() {
       setLoading(false);
     }
   }, []);
+
+  const handleResolveReport = async (
+    reportId: string,
+    status: PlayerReportStatus,
+    note: string,
+  ) => {
+    setBusyReportId(reportId);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ report: PlayerReportRecord }>(
+        `/api/admin/moderation/reports/${reportId}`,
+        {
+          method: 'PATCH',
+          body: { status, note },
+        },
+      );
+      setReports((prev) => prev.map((r) => (r.id === reportId ? res.report : r)));
+      setNotice({
+        type: 'success',
+        message: `Moderation report updated to ${status.replace('_', ' ')}.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Failed to update report.',
+      });
+    } finally {
+      setBusyReportId(null);
+    }
+  };
 
   useEffect(() => {
     void loadUsers('');
@@ -494,6 +536,86 @@ export function AdminUsersPage() {
             </table>
           </EditorialCard>
         )}
+
+        {/* Player Moderation Reports Queue */}
+        <EditorialCard dark className="p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F3352] pb-3">
+            <div>
+              <h2 className="font-editorial text-xl font-bold text-white">
+                Player Moderation Reports
+              </h2>
+              <p className="text-xs text-slate-400">
+                Review collusion, harassment, match manipulation, impersonation, and bug abuse reports.
+              </p>
+            </div>
+            <span className="font-mono text-xs text-[#D4AF37] tabular-nums">
+              {reports.filter((r) => r.status === 'open' || r.status === 'under_review').length} Active
+            </span>
+          </div>
+
+          {reports.length === 0 ? (
+            <p className="text-xs text-slate-400">No player moderation reports submitted yet.</p>
+          ) : (
+            <div className="divide-y divide-[#1F3352] text-xs">
+              {reports.map((rep) => (
+                <div key={rep.id} className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[#D4AF37] uppercase font-bold">
+                        {rep.category.replace('_', ' ')}
+                      </span>
+                      <StatusText
+                        label={rep.status.replace('_', ' ')}
+                        tone={
+                          rep.status === 'resolved'
+                            ? 'success'
+                            : rep.status === 'dismissed'
+                              ? 'neutral'
+                              : 'warning'
+                        }
+                      />
+                      <span className="text-slate-400 font-mono text-[11px]">
+                        {new Date(rep.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-white">
+                      <strong>{rep.reportedDisplayName}</strong> reported by{' '}
+                      <span className="text-slate-300">{rep.reporterDisplayName}</span> ({rep.contextType})
+                    </p>
+                    <p className="text-slate-300">{rep.reason}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyReportId === rep.id || rep.status === 'under_review'}
+                      onClick={() => void handleResolveReport(rep.id, 'under_review', 'Escalated for review')}
+                      className="border border-[#293852] hover:border-[#D4AF37] px-2.5 py-1.5 text-[11px] font-display-sans text-slate-200 disabled:opacity-40 cursor-pointer"
+                    >
+                      Review
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyReportId === rep.id || rep.status === 'resolved'}
+                      onClick={() => void handleResolveReport(rep.id, 'resolved', 'Action taken by admin')}
+                      className="bg-[#16A34A] hover:bg-emerald-700 px-2.5 py-1.5 text-[11px] font-display-sans font-bold text-white disabled:opacity-40 cursor-pointer"
+                    >
+                      Resolve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyReportId === rep.id || rep.status === 'dismissed'}
+                      onClick={() => void handleResolveReport(rep.id, 'dismissed', 'Insufficient evidence')}
+                      className="border border-[#293852] hover:border-white px-2.5 py-1.5 text-[11px] font-display-sans text-slate-400 hover:text-white disabled:opacity-40 cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </EditorialCard>
       </div>
     </AdminLayout>
   );
@@ -1110,22 +1232,348 @@ export const AdminDraftsPlaceholder = () => (
   />
 );
 
-export const AdminLeaguesPlaceholder = () => (
-  <AdminFutureModulePage
-    title="Leagues & Seasons"
-    breadcrumb="Game Management / Leagues & Seasons"
-    phase="Phase 06"
-    permissionCode="leagues.manage"
-    schemaTables={['leagues', 'league_rules', 'seasons']}
-    icon={Globe2}
-    plannedCapabilities={[
-      'Create & configure international leagues',
-      'Versioned season rules (purse, squad, overseas caps)',
-      'Retention & Right-to-Match (RTM) rulebooks',
-      'Career level unlock gating & enable/disable toggle',
-    ]}
-  />
-);
+export function AdminLeaguesPlaceholder() {
+  const [leagues, setLeagues] = useState<OfficialLeagueSeason[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyCode, setBusyCode] = useState<string | null>(null);
+  const [notice, setNotice] = useState<BannerNotice | null>(null);
+
+  // Create custom league form
+  const [newCode, setNewCode] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newRegion, setNewRegion] = useState('International');
+  const [newMinHumans, setNewMinHumans] = useState(2);
+  const [newMaxFranchises, setNewMaxFranchises] = useState(8);
+  const [newRanked, setNewRanked] = useState(true);
+  const [creating, setCreating] = useState(false);
+
+  // Seasonal MMR reset
+  const [nextSeasonLabel, setNextSeasonLabel] = useState('Ranked Season 2');
+  const [resetting, setResetting] = useState(false);
+
+  const loadLeagues = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ leagues: OfficialLeagueSeason[] }>('/api/admin/leagues/online');
+      setLeagues(res.leagues);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to load official online leagues.',
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLeagues();
+  }, [loadLeagues]);
+
+  const handleUpdateLeague = async (
+    code: string,
+    patch: { status?: OnlineLeagueStatus; isRanked?: boolean; unavailableReason?: string | null },
+  ) => {
+    setBusyCode(code);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ league: OfficialLeagueSeason }>(
+        `/api/admin/leagues/online/${code}`,
+        { method: 'PATCH', body: patch },
+      );
+      setLeagues((prev) => prev.map((l) => (l.code === code ? res.league : l)));
+      setNotice({
+        type: 'success',
+        message: `Updated ${res.league.shortName} status to ${res.league.status.replace('_', ' ')}.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to update league.',
+      });
+    } finally {
+      setBusyCode(null);
+    }
+  };
+
+  const handleLaunchTournament = async (code: string) => {
+    setBusyCode(code);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ league: OfficialLeagueSeason }>(
+        `/api/admin/leagues/online/${code}/launch-tournament`,
+        { method: 'POST' },
+      );
+      setLeagues((prev) => prev.map((l) => (l.code === code ? res.league : l)));
+      setNotice({
+        type: 'success',
+        message: `Launched official online tournament for ${res.league.shortName}.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to launch league tournament.',
+      });
+    } finally {
+      setBusyCode(null);
+    }
+  };
+
+  const handleCreateCustomLeague = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCode.trim() || !newName.trim()) return;
+    setCreating(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ league: OfficialLeagueSeason }>('/api/admin/leagues/online', {
+        method: 'POST',
+        body: {
+          code: newCode.trim().toUpperCase(),
+          name: newName.trim(),
+          countryOrRegion: newRegion.trim() || 'International',
+          minHumanOwners: newMinHumans,
+          maxFranchises: newMaxFranchises,
+          isRanked: newRanked,
+        },
+      });
+      setLeagues((prev) => [...prev, res.league]);
+      setNewCode('');
+      setNewName('');
+      setNotice({
+        type: 'success',
+        message: `Created custom online league ${res.league.name} (${res.league.code}).`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Failed to create league.',
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSeasonReset = async () => {
+    setResetting(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{
+        previousSeasonCode: string;
+        newSeasonCode: string;
+        archivedProfilesCount: number;
+      }>('/api/admin/competitive/season-reset', {
+        method: 'POST',
+        body: { nextSeasonLabel: nextSeasonLabel.trim() || undefined },
+      });
+      setNotice({
+        type: 'success',
+        message: `Soft seasonal MMR reset complete: ${res.previousSeasonCode} -> ${res.newSeasonCode} (${res.archivedProfilesCount} archived; Owner Levels & Career Legacy preserved).`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Season reset failed.',
+      });
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  return (
+    <AdminLayout
+      sectionTitle="Official Online Leagues & Ranked Seasons"
+      breadcrumb="Game Management / Leagues & Seasons"
+    >
+      <div className="space-y-6">
+        {notice && <NotificationBanner dark notice={notice} onDismiss={() => setNotice(null)} />}
+
+        {/* Top Console Actions: Create Custom League + Soft Season MMR Reset */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <EditorialCard dark className="lg:col-span-7 p-5">
+            <h2 className="font-editorial text-lg font-bold text-white border-b border-[#1F3352] pb-2.5 mb-3">
+              Create Custom Online League
+            </h2>
+            <form onSubmit={handleCreateCustomLeague} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Code (e.g. EU20)"
+                value={newCode}
+                onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+                className="bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white font-mono"
+              />
+              <input
+                type="text"
+                required
+                placeholder="League Name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                className="bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white sm:col-span-2"
+              />
+              <input
+                type="text"
+                placeholder="Region"
+                value={newRegion}
+                onChange={(e) => setNewRegion(e.target.value)}
+                className="bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white"
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={2}
+                  max={10}
+                  value={newMinHumans}
+                  onChange={(e) => setNewMinHumans(Number(e.target.value))}
+                  aria-label="Min Human Owners"
+                  className="w-1/2 bg-[#0B1B33] border border-[#293852] px-2 py-2 text-white font-mono"
+                />
+                <input
+                  type="number"
+                  min={4}
+                  max={12}
+                  value={newMaxFranchises}
+                  onChange={(e) => setNewMaxFranchises(Number(e.target.value))}
+                  aria-label="Max Franchises"
+                  className="w-1/2 bg-[#0B1B33] border border-[#293852] px-2 py-2 text-white font-mono"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newRanked}
+                    onChange={(e) => setNewRanked(e.target.checked)}
+                    className="accent-[#D4AF37]"
+                  />
+                  <span>Ranked</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold px-3 py-2 disabled:opacity-50 cursor-pointer"
+                >
+                  {creating ? 'Creating...' : 'Create'}
+                </button>
+              </div>
+            </form>
+          </EditorialCard>
+
+          <EditorialCard dark className="lg:col-span-5 p-5 flex flex-col justify-between gap-3">
+            <div>
+              <h2 className="font-editorial text-lg font-bold text-white border-b border-[#1F3352] pb-2.5">
+                Ranked Season Soft Reset
+              </h2>
+              <p className="mt-2 text-xs text-slate-300">
+                Archives current MMR standings and performs a soft rating reset. Owner Profile Levels and Franchise Career Legacy are strictly preserved.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <input
+                type="text"
+                value={nextSeasonLabel}
+                onChange={(e) => setNextSeasonLabel(e.target.value)}
+                placeholder="Next Season Label"
+                className="flex-1 bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white"
+              />
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => void handleSeasonReset()}
+                className="bg-[#B91C1C] hover:bg-red-700 text-white font-display-sans font-bold px-3 py-2 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {resetting ? 'Rotating...' : 'Rotate Season'}
+              </button>
+            </div>
+          </EditorialCard>
+        </div>
+
+        {/* All Official Online Leagues Management Table */}
+        {loading ? (
+          <LoadingStateBlock dark label="Loading official online leagues..." />
+        ) : (
+          <EditorialCard dark className="overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[780px]">
+              <thead>
+                <tr className="border-b border-[#1F3352] text-slate-400 font-display-sans uppercase">
+                  <th className="p-3.5">Circuit</th>
+                  <th className="p-3.5">Season / Format</th>
+                  <th className="p-3.5">Owners</th>
+                  <th className="p-3.5">Ranked</th>
+                  <th className="p-3.5">Status Control</th>
+                  <th className="p-3.5 text-right">Tournament</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1F3352]">
+                {leagues.map((lg) => (
+                  <tr key={lg.code} className="hover:bg-[#0B1B33]/50">
+                    <td className="p-3.5">
+                      <p className="font-display-sans font-bold text-white">{lg.name}</p>
+                      <p className="font-mono text-[11px] text-[#D4AF37]">
+                        {lg.code} · {lg.countryOrRegion}
+                      </p>
+                    </td>
+                    <td className="p-3.5 text-slate-300">
+                      {lg.seasonLabel} ({lg.cricketFormat})
+                    </td>
+                    <td className="p-3.5 font-mono text-white tabular-nums">
+                      {lg.registeredOwners.length}/{lg.maxFranchises} (Min {lg.minHumanOwners})
+                    </td>
+                    <td className="p-3.5">
+                      <button
+                        type="button"
+                        disabled={busyCode === lg.code}
+                        onClick={() => void handleUpdateLeague(lg.code, { isRanked: !lg.isRanked })}
+                        className={`px-2 py-1 text-[11px] font-display-sans font-bold border cursor-pointer ${
+                          lg.isRanked
+                            ? 'border-[#D4AF37] text-[#D4AF37]'
+                            : 'border-[#293852] text-slate-400'
+                        }`}
+                      >
+                        {lg.isRanked ? 'Ranked' : 'Unranked'}
+                      </button>
+                    </td>
+                    <td className="p-3.5">
+                      <select
+                        value={lg.status}
+                        disabled={busyCode === lg.code}
+                        onChange={(e) =>
+                          void handleUpdateLeague(lg.code, {
+                            status: e.target.value as OnlineLeagueStatus,
+                          })
+                        }
+                        className="bg-[#0B1B33] border border-[#293852] px-2.5 py-1.5 text-white text-xs"
+                      >
+                        <option value="registration_open">Registration Open</option>
+                        <option value="active">Active Season</option>
+                        <option value="playoffs">Playoffs</option>
+                        <option value="scheduled">Scheduled</option>
+                        <option value="unavailable">Unavailable</option>
+                      </select>
+                    </td>
+                    <td className="p-3.5 text-right">
+                      {lg.activeTournamentId ? (
+                        <span className="font-mono text-[11px] text-[#16A34A]">Live</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyCode === lg.code || lg.registeredOwners.length < lg.minHumanOwners}
+                          onClick={() => void handleLaunchTournament(lg.code)}
+                          className="bg-[#1E40AF] hover:bg-blue-700 disabled:opacity-40 text-white font-display-sans font-bold px-2.5 py-1.5 text-[11px] cursor-pointer whitespace-nowrap"
+                        >
+                          Launch Tournament
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </EditorialCard>
+        )}
+      </div>
+    </AdminLayout>
+  );
+}
 
 export const AdminFranchisesPlaceholder = () => (
   <AdminFutureModulePage

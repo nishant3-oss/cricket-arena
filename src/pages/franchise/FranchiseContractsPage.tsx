@@ -90,9 +90,9 @@ export function FranchiseContractsPage() {
           leagueLabel={rule?.leagueName}
           rightMeta={
             purse && (
-              <div className="bg-[#081529]/90 border border-[#243B61] px-4 py-2 text-right">
+              <div className="bg-[#081529]/90 border border-[#243B61] rounded-md px-3 sm:px-4 py-1.5 sm:py-2 text-right">
                 <p className="text-[9px] uppercase text-slate-400">Available Purse</p>
-                <p className="font-mono text-base font-bold text-[#D4AF37] tabular-nums">
+                <p className="font-mono text-sm sm:text-base font-bold text-[#D4AF37] tabular-nums">
                   {formatAuctionMoney(purse.remainingPurse, purse.currency)}
                 </p>
               </div>
@@ -107,7 +107,7 @@ export function FranchiseContractsPage() {
         )}
 
         {rule && (
-          <div className="shrink-0 bg-white border border-[#E2DDD3] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="shrink-0 rounded-lg bg-white border border-[#E2DDD3] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-display-sans font-semibold text-[#0B1B33]">
               League Governance ({rule.leagueName}): Default {rule.defaultContractSeasons} seasons · Max{' '}
               {rule.maxContractSeasons} seasons
@@ -123,13 +123,13 @@ export function FranchiseContractsPage() {
             <LoadingStateBlock label="Loading contract registry..." />
           </div>
         ) : (
-          <EditorialCard className="flex-1 min-h-0 p-4 flex flex-col overflow-hidden">
+          <EditorialCard className="flex-1 min-h-0 rounded-lg p-3 sm:p-4 flex flex-col overflow-hidden">
             <div className="shrink-0 border-b border-[#E2DDD3] pb-2 mb-2 flex items-center justify-between">
               <div>
                 <p className="text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#1E40AF]">
                   Contract Ledger
                 </p>
-                <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
+                <h3 className="font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                   Signed Agreements ({contracts.length})
                 </h3>
               </div>
@@ -142,7 +142,7 @@ export function FranchiseContractsPage() {
               </p>
             ) : (
               <div className="flex-1 min-h-0 overflow-auto hud-scroll">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full min-w-[640px] text-left text-xs border-collapse">
                   <thead className="sticky top-0 bg-white">
                     <tr className="border-b border-[#E2DDD3] font-display-sans uppercase text-[#475569]">
                       <th className="py-2 pr-3">Player</th>
@@ -180,7 +180,7 @@ export function FranchiseContractsPage() {
                           </td>
                           <td className="py-2.5 pr-3">
                             <span
-                              className={`px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
                                 c.status === 'Active' || c.status === 'Renewed'
                                   ? 'bg-[#16A34A]/15 text-[#166534]'
                                   : c.status === 'Expiring'
@@ -198,7 +198,7 @@ export function FranchiseContractsPage() {
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleRenew(c.id, 1)}
-                                  className="inline-flex items-center gap-1 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1 cursor-pointer disabled:opacity-40"
+                                  className="inline-flex items-center gap-1 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold text-[11px] px-2.5 py-1.5 rounded-md cursor-pointer disabled:opacity-40"
                                 >
                                   <CalendarPlus className="w-3 h-3 text-[#D4AF37]" aria-hidden="true" />
                                   <span>+1 Yr ({formatAuctionMoney(c.renewalCost, c.currency)})</span>
@@ -208,7 +208,7 @@ export function FranchiseContractsPage() {
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => void handleRenew(c.id, 2)}
-                                    className="border border-[#0B1B33] hover:bg-[#0B1B33] hover:text-white text-[#0B1B33] font-display-sans font-semibold text-[11px] px-2 py-1 cursor-pointer disabled:opacity-40"
+                                    className="border border-[#0B1B33] hover:bg-[#0B1B33] hover:text-white text-[#0B1B33] font-display-sans font-semibold text-[11px] px-2.5 py-1.5 rounded-md cursor-pointer disabled:opacity-40"
                                   >
                                     +2 Yr
                                   </button>

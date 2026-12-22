@@ -98,7 +98,7 @@ export function GameModesPage() {
     <GameLayout title="Auction Modes & Rooms">
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
         {/* Compact Console Header + Quick Launch Bar */}
-        <EditorialCard dark className="shrink-0 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <EditorialCard dark className="shrink-0 rounded-lg p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-display-sans text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-bold">
@@ -108,7 +108,7 @@ export function GameModesPage() {
                 {resumableRooms.length} Active · {completedRooms.length} Completed
               </span>
             </div>
-            <h1 className="font-editorial text-lg sm:text-xl font-bold text-white truncate">
+            <h1 className="font-editorial text-base sm:text-xl font-bold text-white truncate">
               Select Bidding Arena
             </h1>
           </div>
@@ -128,7 +128,7 @@ export function GameModesPage() {
                   type="button"
                   onClick={handleQuickLaunchSavedSolo}
                   disabled={resumingDraft}
-                  className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 min-h-[40px] sm:min-h-[36px] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs px-3.5 min-h-[38px] sm:min-h-[36px] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <Play className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{resumingDraft ? 'Launching...' : 'Quick Launch Solo'}</span>
@@ -137,11 +137,11 @@ export function GameModesPage() {
             )}
 
             {/* Mobile Portrait / Tablet View Switcher */}
-            <div className="flex lg:hidden border border-[#243B61] bg-[#081529] p-0.5">
+            <div className="flex lg:hidden border border-[#243B61] bg-[#081529] rounded-md p-0.5">
               <button
                 type="button"
                 onClick={() => setMobileTab('modes')}
-                className={`px-3 py-1.5 text-[11px] font-display-sans font-bold whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-1.5 rounded text-[11px] font-display-sans font-bold whitespace-nowrap cursor-pointer ${
                   mobileTab === 'modes' ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300'
                 }`}
               >
@@ -150,7 +150,7 @@ export function GameModesPage() {
               <button
                 type="button"
                 onClick={() => setMobileTab('rooms')}
-                className={`px-3 py-1.5 text-[11px] font-display-sans font-bold whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-1.5 rounded text-[11px] font-display-sans font-bold whitespace-nowrap cursor-pointer ${
                   mobileTab === 'rooms' ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300'
                 }`}
               >
@@ -161,7 +161,7 @@ export function GameModesPage() {
         </EditorialCard>
 
         {/* Main Viewport Split */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-3 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-2.5 sm:gap-3 overflow-hidden">
           {/* Left 7 cols: 3 Mode Flashcards */}
           <div
             className={`lg:col-span-7 [@media(max-height:500px)]:col-span-7 min-h-0 flex-col gap-2.5 overflow-hidden ${
@@ -172,17 +172,17 @@ export function GameModesPage() {
           >
             <div className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-3 [@media(max-height:500px)]:grid-cols-3 gap-2.5 overflow-y-auto hud-scroll">
               {/* Solo Mode */}
-              <EditorialCard className="p-3.5 sm:p-4 flex flex-col justify-between border-[#0B1B33]/20 hover:border-[#1E40AF] transition-colors">
+              <EditorialCard className="rounded-lg p-3 sm:p-4 flex flex-col justify-between border-[#0B1B33]/20 hover:border-[#1E40AF] transition-colors">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="w-8 h-8 bg-[#0B1B33] text-[#D4AF37] flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 bg-[#0B1B33] text-[#D4AF37] rounded-md flex items-center justify-center shrink-0">
                       <Gavel className="w-4 h-4" aria-hidden="true" />
                     </div>
-                    <span className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#1E40AF]">
-                      1P vs AI
+                    <span className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#B45309]">
+                      Casual / Unranked
                     </span>
                   </div>
-                  <h2 className="mt-2.5 font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
+                  <h2 className="mt-2 font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                     Solo Player Auction
                   </h2>
                   <p className="mt-1 text-xs text-[#475569] leading-snug">
@@ -197,7 +197,7 @@ export function GameModesPage() {
                 <button
                   type="button"
                   onClick={() => navigate('/auctions/solo')}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold text-xs min-h-[44px] sm:min-h-[38px] px-3 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 bg-[#0B1B33] hover:bg-[#1E40AF] text-white font-display-sans font-semibold text-xs min-h-[38px] px-3 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Configure Solo</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -205,17 +205,17 @@ export function GameModesPage() {
               </EditorialCard>
 
               {/* Multiplayer Mode */}
-              <EditorialCard className="p-3.5 sm:p-4 flex flex-col justify-between border-[#0B1B33]/20 hover:border-[#1E40AF] transition-colors">
+              <EditorialCard className="rounded-lg p-3 sm:p-4 flex flex-col justify-between border-[#0B1B33]/20 hover:border-[#1E40AF] transition-colors">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="w-8 h-8 bg-[#1E40AF] text-white flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 bg-[#1E40AF] text-white rounded-md flex items-center justify-center shrink-0">
                       <Users className="w-4 h-4" aria-hidden="true" />
                     </div>
                     <span className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#16A34A]">
-                      Live WS
+                      Online Ranked
                     </span>
                   </div>
-                  <h2 className="mt-2.5 font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
+                  <h2 className="mt-2 font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                     Online Multiplayer
                   </h2>
                   <p className="mt-1 text-xs text-[#475569] leading-snug">
@@ -230,7 +230,7 @@ export function GameModesPage() {
                 <button
                   type="button"
                   onClick={() => navigate('/auctions/multiplayer')}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-xs min-h-[44px] sm:min-h-[38px] px-3 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 bg-[#1E40AF] hover:bg-[#0B1B33] text-white font-display-sans font-semibold text-xs min-h-[38px] px-3 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Multiplayer Lobby</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -238,17 +238,17 @@ export function GameModesPage() {
               </EditorialCard>
 
               {/* Challenge Mode */}
-              <EditorialCard className="p-3.5 sm:p-4 flex flex-col justify-between border-[#D4AF37]/60 hover:border-[#D4AF37] transition-colors">
+              <EditorialCard className="rounded-lg p-3 sm:p-4 flex flex-col justify-between border-[#D4AF37]/60 hover:border-[#D4AF37] transition-colors">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="w-8 h-8 bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 bg-[#D4AF37] text-[#0B1B33] rounded-md flex items-center justify-center shrink-0">
                       <Swords className="w-4 h-4" aria-hidden="true" />
                     </div>
                     <span className="font-display-sans text-[10px] font-bold uppercase tracking-wider text-[#B45309]">
-                      Scenarios
+                      Casual / Unranked
                     </span>
                   </div>
-                  <h2 className="mt-2.5 font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
+                  <h2 className="mt-2 font-editorial text-base sm:text-lg font-bold text-[#0B1B33]">
                     Challenge Arena
                   </h2>
                   <p className="mt-1 text-xs text-[#475569] leading-snug">
@@ -263,12 +263,24 @@ export function GameModesPage() {
                 <button
                   type="button"
                   onClick={() => navigate('/game-modes/challenges')}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs min-h-[44px] sm:min-h-[38px] px-3 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-xs min-h-[38px] px-3 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Browse Challenges</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </EditorialCard>
+            </div>
+            <div className="shrink-0 bg-[#0B1B33] border border-[#1F3352] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-300 truncate">
+                Need warm-up drills without affecting Competitive Rank or Official Leagues?
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('/play?offline=1')}
+                className="text-[#D4AF37] font-display-sans font-bold whitespace-nowrap hover:underline cursor-pointer shrink-0"
+              >
+                Offline Practice Sandbox
+              </button>
             </div>
           </div>
 

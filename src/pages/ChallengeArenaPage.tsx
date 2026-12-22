@@ -16,6 +16,7 @@ import { GameLayout } from '../components/layout/GameLayout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useRouter } from '../lib/router.tsx';
 import { apiRequest, ApiError } from '../lib/api.ts';
+import { auctionSound } from '../lib/auctionAudio.ts';
 import {
   EditorialCard,
   NotificationBanner,
@@ -96,6 +97,7 @@ export function ChallengeArenaPage() {
       }>(`/api/challenges/attempts/${attemptId}/claim`, { method: 'POST' });
       await refreshPlayerSession();
       await loadChallenges();
+      auctionSound.playMilestone();
       setNotice({
         type: 'success',
         title: 'Challenge Reward Credited',
@@ -143,8 +145,8 @@ export function ChallengeArenaPage() {
     <GameLayout title="Challenge Arena">
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
         {/* Compact Header & Filter/Pagination Bar */}
-        <EditorialCard dark className="shrink-0 p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-3 min-w-0">
+        <EditorialCard dark className="shrink-0 rounded-lg p-2.5 sm:p-3.5 flex flex-wrap items-center justify-between gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate('/game-modes')}
@@ -154,8 +156,8 @@ export function ChallengeArenaPage() {
               <span className="hidden sm:inline">Modes</span>
             </button>
             <div className="min-w-0">
-              <p className="font-display-sans text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-bold">
-                Server-Verified Scenarios
+              <p className="font-display-sans text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
+                Casual / Practice (Unranked) · Owner XP &amp; Rep Only
               </p>
               <h1 className="font-editorial text-base sm:text-lg font-bold text-white truncate">
                 Challenge Arena · {completedCount}/{challenges.length} Cleared
@@ -164,7 +166,7 @@ export function ChallengeArenaPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="flex border border-[#243B61] bg-[#081529] p-0.5">
+            <div className="flex border border-[#243B61] bg-[#081529] rounded-md p-0.5">
               {(['all', 'pending', 'completed'] as const).map((tab) => (
                 <button
                   key={tab}
@@ -173,7 +175,7 @@ export function ChallengeArenaPage() {
                     setFilter(tab);
                     setPage(1);
                   }}
-                  className={`px-2.5 py-1 text-[11px] font-display-sans font-bold capitalize cursor-pointer ${
+                  className={`px-2.5 py-1 rounded text-[11px] font-display-sans font-bold capitalize cursor-pointer ${
                     filter === tab ? 'bg-[#D4AF37] text-[#0B1B33]' : 'text-slate-300'
                   }`}
                 >
@@ -182,7 +184,7 @@ export function ChallengeArenaPage() {
               ))}
             </div>
 
-            <div className="flex items-center gap-1 bg-[#122645] border border-[#243B61] px-1.5 py-1">
+            <div className="flex items-center gap-1 bg-[#122645] border border-[#243B61] rounded-md px-1.5 py-1">
               <button
                 type="button"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -217,15 +219,15 @@ export function ChallengeArenaPage() {
         {/* Paginated Challenge Cards Grid */}
         <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
           {loading ? (
-            <EditorialCard className="p-6 text-sm text-[#475569]">
+            <EditorialCard className="rounded-lg p-5 text-sm text-[#475569]">
               Loading Challenge Arena scenarios...
             </EditorialCard>
           ) : pagedChallenges.length === 0 ? (
-            <EditorialCard className="p-6 text-sm text-[#475569]">
+            <EditorialCard className="rounded-lg p-5 text-sm text-[#475569]">
               No challenges match the selected filter.
             </EditorialCard>
           ) : (
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 [@media(max-height:500px)]:grid-cols-2 gap-3 overflow-y-auto hud-scroll">
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 [@media(max-height:500px)]:grid-cols-2 gap-2.5 sm:gap-3 overflow-y-auto hud-scroll">
               {pagedChallenges.map((chal) => {
                 const attempt = latestAttemptByChallenge.get(chal.id);
                 const status = attempt?.status ?? 'not_started';
@@ -233,9 +235,9 @@ export function ChallengeArenaPage() {
                 const inProgress = status === 'in_progress' && attempt;
 
                 return (
-                  <EditorialCard key={chal.id} className="flex flex-col justify-between min-h-0 overflow-hidden">
+                  <EditorialCard key={chal.id} className="rounded-lg flex flex-col justify-between min-h-0 overflow-hidden">
                     <div className="min-h-0 flex-1 flex flex-col overflow-hidden">
-                      <div className={`shrink-0 px-4 py-2.5 flex items-center justify-between ${THEME_ACCENTS[chal.coverTheme]}`}>
+                      <div className={`shrink-0 px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between ${THEME_ACCENTS[chal.coverTheme]}`}>
                         <div className="min-w-0">
                           <p className="font-mono text-[10px] uppercase tracking-widest opacity-85 truncate">
                             {chal.code} · {chal.difficulty} AI
@@ -247,10 +249,10 @@ export function ChallengeArenaPage() {
                         <Swords className="w-4 h-4 opacity-80 shrink-0" aria-hidden="true" />
                       </div>
 
-                      <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3.5 space-y-3">
+                      <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3 sm:p-3.5 space-y-2.5 sm:space-y-3">
                         <p className="text-xs text-[#475569] leading-relaxed">{chal.description}</p>
 
-                        <div className="grid grid-cols-4 gap-2 bg-[#F8F6F0] border border-[#E2DDD3] p-2.5 text-xs">
+                        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 bg-[#F8F6F0] border border-[#E2DDD3] rounded-md p-2 sm:p-2.5 text-xs">
                           <div>
                             <p className="text-[9px] uppercase text-[#475569]">Purse</p>
                             <p className="font-mono font-bold text-[#0B1B33] text-[11px] tabular-nums">

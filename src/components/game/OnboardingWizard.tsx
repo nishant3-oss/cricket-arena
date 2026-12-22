@@ -153,23 +153,23 @@ export function OnboardingWizard({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#071224]/88 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#071224]/88 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"
     >
-      <div className="w-full max-w-3xl bg-[#0B1B33] border border-[#243B61] text-white shadow-2xl overflow-hidden my-auto">
+      <div className="w-full max-w-3xl max-h-[90dvh] bg-[#0B1B33] border border-[#243B61] rounded-xl text-white shadow-2xl overflow-hidden flex flex-col">
         {/* Progress Header */}
-        <div className="bg-[#081529] border-b border-[#1F3352] px-6 py-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-8 h-8 bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
+        <div className="shrink-0 bg-[#081529] border-b border-[#1F3352] px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <span className="w-8 h-8 rounded-md bg-[#D4AF37] text-[#0B1B33] flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="font-display-sans text-[11px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+              <p className="font-display-sans text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
                 Franchise Charter Onboarding · Step {step} of 5
               </p>
-              <h2 id="onboarding-title" className="font-editorial text-lg font-bold text-white truncate">
+              <h2 id="onboarding-title" className="font-editorial text-base sm:text-lg font-bold text-white truncate">
                 Establish Your Franchise Headquarters
               </h2>
             </div>
@@ -179,7 +179,7 @@ export function OnboardingWizard({
             type="button"
             onClick={handleSkipOnboarding}
             disabled={saving || launchingAuction}
-            className="inline-flex items-center gap-1.5 text-xs font-display-sans text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-display-sans text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] px-2 rounded-md"
           >
             <span>Skip Setup</span>
             <X className="w-4 h-4" aria-hidden="true" />
@@ -187,7 +187,7 @@ export function OnboardingWizard({
         </div>
 
         {/* Step Indicator Strip */}
-        <div className="grid grid-cols-5 border-b border-[#1F3352] bg-[#0D213E]">
+        <div className="shrink-0 grid grid-cols-5 border-b border-[#1F3352] bg-[#0D213E]">
           {STEP_LABELS.map((label, idx) => {
             const num = idx + 1;
             const active = step === num;
@@ -195,7 +195,7 @@ export function OnboardingWizard({
             return (
               <div
                 key={label}
-                className={`px-3 py-2.5 text-center border-r border-[#1F3352] last:border-r-0 text-[11px] font-display-sans font-semibold flex items-center justify-center gap-1.5 ${
+                className={`px-2 sm:px-3 py-2 text-center border-r border-[#1F3352] last:border-r-0 text-[10px] sm:text-[11px] font-display-sans font-semibold flex items-center justify-center gap-1.5 ${
                   active
                     ? 'bg-[#1E40AF] text-white'
                     : done
@@ -210,9 +210,9 @@ export function OnboardingWizard({
           })}
         </div>
 
-        <div className="p-6 sm:p-8 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-4 sm:p-6 space-y-4 sm:space-y-5">
           {error && (
-            <div className="bg-[#EF4444]/15 border border-[#EF4444]/40 px-4 py-3 text-xs text-red-200">
+            <div className="bg-[#EF4444]/15 border border-[#EF4444]/40 rounded-md px-3.5 py-2.5 text-xs text-red-200">
               {error}
             </div>
           )}
@@ -223,17 +223,17 @@ export function OnboardingWizard({
                 <p className="font-display-sans text-xs font-semibold uppercase tracking-[0.14em] text-[#D4AF37]">
                   Welcome, Owner
                 </p>
-                <h3 className="mt-1 font-editorial text-2xl sm:text-3xl font-bold text-white">
+                <h3 className="mt-1 font-editorial text-xl sm:text-2xl font-bold text-white">
                   Step Inside Cricket Auction Arena
                 </h3>
-                <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+                <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
                   You are taking ownership of a professional cricket franchise. Outbid five distinct
                   AI ownership personalities, manage strict purse and overseas quotas, and ascend the
                   global league ladder.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 {[
                   {
                     icon: Gavel,
@@ -253,9 +253,9 @@ export function OnboardingWizard({
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
-                    <div key={item.title} className="bg-[#102341] border border-[#1F3352] p-4">
+                    <div key={item.title} className="bg-[#102341] border border-[#1F3352] rounded-lg p-3.5 sm:p-4">
                       <Icon className="w-5 h-5 text-[#D4AF37]" aria-hidden="true" />
-                      <p className="mt-2.5 font-display-sans font-bold text-sm text-white">
+                      <p className="mt-2 font-display-sans font-bold text-sm text-white">
                         {item.title}
                       </p>
                       <p className="mt-1 text-xs text-slate-300 leading-relaxed">{item.desc}</p>
@@ -466,12 +466,12 @@ export function OnboardingWizard({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <button
                   type="button"
                   onClick={handleLaunchFirstAuction}
                   disabled={launchingAuction || saving}
-                  className="flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-60 text-[#0B1B33] font-display-sans font-bold text-sm px-5 py-3.5 transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-2 rounded-md bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-60 text-[#0B1B33] font-display-sans font-bold text-xs sm:text-sm px-4 min-h-[42px] transition-colors cursor-pointer"
                 >
                   <Gavel className="w-4 h-4" aria-hidden="true" />
                   <span>{launchingAuction ? 'Launching Auction...' : 'Launch Inaugural Auction'}</span>
@@ -481,7 +481,7 @@ export function OnboardingWizard({
                   type="button"
                   onClick={() => persistProgress(5, true)}
                   disabled={launchingAuction || saving}
-                  className="flex items-center justify-center gap-2 border border-white/30 hover:border-white text-white font-display-sans font-semibold text-sm px-5 py-3.5 transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-2 rounded-md border border-white/30 hover:border-white text-white font-display-sans font-semibold text-xs sm:text-sm px-4 min-h-[42px] transition-colors cursor-pointer"
                 >
                   <span>Enter Franchise HQ</span>
                 </button>
@@ -491,12 +491,12 @@ export function OnboardingWizard({
         </div>
 
         {/* Footer Controls */}
-        <div className="bg-[#081529] border-t border-[#1F3352] px-6 py-4 flex items-center justify-between gap-3">
+        <div className="shrink-0 bg-[#081529] border-t border-[#1F3352] px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-3">
           <button
             type="button"
             disabled={step <= 1 || saving || launchingAuction}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="border border-[#243B61] hover:border-white disabled:opacity-40 px-4 py-2 text-xs font-display-sans font-semibold text-slate-200 cursor-pointer"
+            className="rounded-md border border-[#243B61] hover:border-white disabled:opacity-40 px-4 min-h-[38px] text-xs font-display-sans font-semibold text-slate-200 cursor-pointer"
           >
             Previous
           </button>
@@ -506,7 +506,7 @@ export function OnboardingWizard({
               type="button"
               disabled={saving}
               onClick={() => persistProgress(step + 1, false)}
-              className="inline-flex items-center gap-2 bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-60 text-[#0B1B33] font-display-sans font-bold text-xs px-5 py-2.5 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-md bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-60 text-[#0B1B33] font-display-sans font-bold text-xs px-5 min-h-[38px] cursor-pointer"
             >
               <span>{saving ? 'Saving...' : 'Save & Continue'}</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

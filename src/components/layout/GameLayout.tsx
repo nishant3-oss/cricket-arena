@@ -32,25 +32,31 @@ import {
 import { Link, useRouter } from '../../lib/router.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useGameSettings } from '../../context/GameSettingsContext.tsx';
+import { useOnlineStatus } from '../../context/OnlineStatusContext.tsx';
 import { apiRequest } from '../../lib/api.ts';
 import { BrandWordmark } from '../ui/BrandMark.tsx';
 import { LoadingStateBlock } from '../ui/EditorialPrimitives.tsx';
 import { renderFranchiseEmblemIcon } from '../game/OnboardingWizard.tsx';
+import { SocialMatchmakingDrawer, type SocialDrawerTab } from '../lobby/SocialMatchmakingDrawer.tsx';
 import type { GameHubDashboardData, GameNotificationRecord } from '../../types/domain.ts';
 
 const TOP_BAR_NAV = [
   { to: '/home', label: 'Home', matchPrefixes: ['/home'] },
-  { to: '/play', label: 'Play', matchPrefixes: ['/play'] },
-  { to: '/auctions', label: 'Auction', matchPrefixes: ['/auctions', '/game-modes'] },
-  { to: '/franchise', label: 'Franchise', matchPrefixes: ['/franchise', '/squad'] },
-  { to: '/tournaments', label: 'Tournaments', matchPrefixes: ['/tournaments', '/matches'] },
-  { to: '/challenges', label: 'Challenges', matchPrefixes: ['/challenges', '/game-modes/challenges'] },
-  { to: '/career', label: 'Career', matchPrefixes: ['/career'] },
+  { to: '/leagues', label: 'Leagues', matchPrefixes: ['/leagues'] },
+  { to: '/records', label: 'Records', matchPrefixes: ['/records'] },
+  { to: '/achievements', label: 'Achievements', matchPrefixes: ['/achievements'] },
   { to: '/profile', label: 'Profile', matchPrefixes: ['/profile'] },
+  { to: '/settings', label: 'Settings', matchPrefixes: ['/settings'] },
 ];
 
 const MORE_CONSOLE_NAV = [
+  { to: '/career', label: 'Career Mode', icon: Award, group: 'Modes' },
+  { to: '/auctions', label: 'Auction Arena', icon: Gavel, group: 'Modes' },
+  { to: '/tournaments', label: 'Tournament Mode', icon: Trophy, group: 'Modes' },
   { to: '/auctions/multiplayer', label: 'Multiplayer Lobby', icon: Radio, group: 'Modes' },
+  { to: '/challenges', label: 'Challenge Mode', icon: Swords, group: 'Modes' },
+  { to: '/play', label: 'Quick Play Hub', icon: Play, group: 'Modes' },
+  { to: '/franchise', label: 'Franchise HQ', icon: Building2, group: 'Clubhouse' },
   { to: '/franchise/squad', label: 'Squad Roster', icon: Users, group: 'Clubhouse' },
   { to: '/franchise/playing-xi', label: 'Playing XI Builder', icon: ClipboardList, group: 'Clubhouse' },
   { to: '/franchise/training', label: 'Training & Medical', icon: Activity, group: 'Clubhouse' },
@@ -58,10 +64,6 @@ const MORE_CONSOLE_NAV = [
   { to: '/franchise/facilities', label: 'Club Facilities', icon: Warehouse, group: 'Clubhouse' },
   { to: '/franchise/strategy', label: 'Strategy & Chemistry', icon: Sliders, group: 'Clubhouse' },
   { to: '/players', label: 'Scouting & Players', icon: Search, group: 'Scouting' },
-  { to: '/leagues', label: 'Global Leagues', icon: Globe2, group: 'Scouting' },
-  { to: '/records', label: 'Analytics & Records', icon: BarChart2, group: 'Legacy' },
-  { to: '/achievements', label: 'Achievements', icon: Award, group: 'Legacy' },
-  { to: '/settings', label: 'Game Settings', icon: Settings, group: 'Account' },
 ];
 
 const MOBILE_BOTTOM_TABS = [
@@ -206,8 +208,17 @@ export function GameLayout({
 }) {
   const { player, playerLoading, logoutPlayer, persistenceMode, publicSettings } = useAuth();
   const { setPauseOpen, pauseStates } = useGameSettings();
+  const {
+    isBrowserOnline,
+    wsConnected,
+    socialOverview,
+    matchedNotification,
+    clearMatchedNotification,
+  } = useOnlineStatus();
   const { pathname, navigate } = useRouter();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [socialDrawerOpen, setSocialDrawerOpen] = useState(false);
+  const [socialDrawerTab, setSocialDrawerTab] = useState<SocialDrawerTab>('friends');
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<GameNotificationRecord[]>([]);
@@ -271,6 +282,9 @@ export function GameLayout({
   const maintenanceMode = Boolean(publicSettings['platform.maintenance_mode']);
   const xpGoal = player.careerLevel * 500;
   const xpPct = Math.min(100, Math.round((player.careerXp / Math.max(1, xpGoal)) * 100));
+  const compRank = player.competitiveProfile;
+  const pendingSocialAlerts =
+    socialOverview.summary.pendingFriendRequestsCount + socialOverview.summary.pendingInvitesCount;
   const moreRouteActive = MORE_CONSOLE_NAV.some((item) => isNavActive(pathname, item.to));
   const mobileMoreRouteActive = MOBILE_DRAWER_SECTIONS.some((sec) =>
     sec.items.some((item) => isNavActive(pathname, item.to)),
@@ -369,12 +383,12 @@ export function GameLayout({
                     : 'border-transparent text-slate-300 hover:text-white hover:bg-[#13294B]/60'
                 }`}
               >
-                <span>Clubhouse</span>
+                <span>Modes</span>
                 <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
 
               {moreMenuOpen && (
-                <div className="absolute right-0 xl:left-0 mt-1.5 w-64 bg-[#0B1B33] border border-[#243B61] shadow-2xl z-50 p-2">
+                <div className="absolute right-0 xl:left-0 mt-1.5 w-64 bg-[#0B1B33] border border-[#243B61] rounded-xl shadow-2xl z-50 p-2 overflow-hidden">
                   <div className="px-2.5 py-1.5 border-b border-[#1F3352] mb-1.5 flex items-center justify-between text-[10px] font-display-sans uppercase tracking-wider text-slate-400">
                     <span className="truncate">{player.franchiseName || 'Starter Franchise'}</span>
                     <span className="text-[#D4AF37] shrink-0">Lv. {player.careerLevel}</span>
@@ -408,26 +422,56 @@ export function GameLayout({
             </div>
           </nav>
 
-          {/* Right: Compact Franchise Status + Pause + Notifications + Drawer/Profile */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Right: Compact Owner Level + Competitive Rank + Online Social + Pause + Notifications */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <div className="hidden md:flex items-center gap-2 bg-[#0E2240] border border-[#1F3352] px-2.5 py-1 text-[11px] font-display-sans tabular-nums">
               <span className="text-[#D4AF37] font-bold">Lv.{player.careerLevel}</span>
-              <span className="hidden xl:block w-10 h-1.5 bg-[#081529] overflow-hidden">
+              <span className="hidden xl:block w-8 h-1.5 bg-[#081529] overflow-hidden">
                 <span className="block h-full bg-[#D4AF37]" style={{ width: `${Math.max(8, xpPct)}%` }} />
               </span>
-              <span className="text-slate-300">{player.reputationPoints} Rep</span>
+              {compRank && (
+                <>
+                  <span className="text-slate-500" aria-hidden="true">|</span>
+                  <span className="text-emerald-300 font-bold" title="Competitive Rank Tier & MMR">
+                    {compRank.rankTier} {compRank.rankedRating}
+                  </span>
+                </>
+              )}
+              <span className="hidden xl:inline text-slate-500" aria-hidden="true">|</span>
+              <span className="hidden xl:inline text-slate-300">
+                {isBrowserOnline ? (wsConnected ? `${socialOverview.summary.onlineOwnersCount} Online` : 'Online') : 'Offline'}
+              </span>
             </div>
 
-            <span className="lg:hidden text-[11px] font-display-sans text-slate-300 max-w-[110px] truncate tabular-nums">
-              {player.franchiseName || 'Club'} · L{player.careerLevel}
+            <span className="lg:hidden text-[11px] font-display-sans text-slate-300 max-w-[100px] truncate tabular-nums">
+              {compRank ? `${compRank.rankTier} ${compRank.rankedRating}` : `${player.franchiseName || 'Club'} · L${player.careerLevel}`}
             </span>
+
+            {/* Online Social & Matchmaking Queue Drawer Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setSocialDrawerTab('friends');
+                setSocialDrawerOpen(true);
+              }}
+              aria-label="Open Friends, Invites and Matchmaking"
+              className="relative inline-flex items-center gap-1 min-h-[38px] min-w-[38px] lg:min-h-[34px] lg:px-2.5 justify-center border border-[#243B61] bg-[#0E2240] hover:border-[#D4AF37] text-slate-200 hover:text-[#D4AF37] transition-colors cursor-pointer text-[11px] font-display-sans font-bold uppercase tracking-wider whitespace-nowrap shrink-0 rounded-md"
+            >
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">Social</span>
+              {pendingSocialAlerts > 0 && (
+                <span className="min-w-[14px] h-3.5 px-1 bg-[#D4AF37] text-[#0B1B33] text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {pendingSocialAlerts}
+                </span>
+              )}
+            </button>
 
             {/* Pause / Game Menu Trigger */}
             <button
               type="button"
               onClick={() => setPauseOpen(true)}
               aria-label="Pause or open game menu"
-              className="relative inline-flex items-center gap-1 min-h-[40px] min-w-[40px] lg:min-h-[34px] lg:px-2.5 justify-center border border-[#243B61] bg-[#0E2240] hover:border-[#D4AF37] text-slate-200 hover:text-[#D4AF37] transition-colors cursor-pointer text-[11px] font-display-sans font-bold uppercase tracking-wider whitespace-nowrap shrink-0"
+              className="relative inline-flex items-center gap-1 min-h-[38px] min-w-[38px] lg:min-h-[34px] lg:px-2.5 justify-center border border-[#243B61] bg-[#0E2240] hover:border-[#D4AF37] text-slate-200 hover:text-[#D4AF37] transition-colors cursor-pointer text-[11px] font-display-sans font-bold uppercase tracking-wider whitespace-nowrap shrink-0 rounded-md"
             >
               <Pause className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden xl:inline">Pause</span>
@@ -446,19 +490,19 @@ export function GameLayout({
                   if (!notifOpen) void loadNotifications();
                 }}
                 aria-label="Franchise notifications"
-                className="relative min-h-[40px] min-w-[40px] lg:min-h-[34px] lg:min-w-[34px] flex items-center justify-center text-slate-200 hover:text-[#D4AF37] transition-colors cursor-pointer"
+                className="relative min-h-[38px] min-w-[38px] lg:min-h-[34px] lg:min-w-[34px] flex items-center justify-center text-slate-200 hover:text-[#D4AF37] transition-colors cursor-pointer"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[15px] h-3.5 px-1 bg-[#D4AF37] text-[#0B1B33] text-[10px] font-display-sans font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1 right-1 min-w-[15px] h-3.5 px-1 bg-[#D4AF37] text-[#0B1B33] text-[10px] font-display-sans font-bold flex items-center justify-center tabular-nums rounded-sm">
                     {unreadCount}
                   </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-1.5 w-80 sm:w-96 bg-[#0B1B33] text-white border border-[#243B61] shadow-2xl z-50">
-                  <div className="px-4 py-2.5 border-b border-[#1F3352] flex items-center justify-between">
+                <div className="absolute right-0 mt-1.5 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-[#0B1B33] text-white border border-[#243B61] rounded-xl shadow-2xl z-50 overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-[#1F3352] flex items-center justify-between">
                     <span className="font-display-sans text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
                       HQ Dispatches ({unreadCount} Unread)
                     </span>
@@ -491,7 +535,7 @@ export function GameLayout({
                           key={n.id}
                           type="button"
                           onClick={() => handleMarkRead(n.id, n.actionRoute)}
-                          className={`w-full text-left p-3 hover:bg-[#13294B] transition-colors cursor-pointer ${
+                          className={`w-full text-left p-2.5 sm:p-3 hover:bg-[#13294B] transition-colors cursor-pointer ${
                             n.isRead ? 'opacity-70' : 'bg-[#0E2240]'
                           }`}
                         >
@@ -519,7 +563,7 @@ export function GameLayout({
               type="button"
               onClick={() => setMobileDrawerOpen((v) => !v)}
               aria-label="Open full navigation menu"
-              className="hidden [@media(max-height:500px)]:flex lg:!hidden min-h-[40px] min-w-[40px] items-center justify-center border border-[#243B61] bg-[#0E2240] text-slate-200 hover:text-[#D4AF37] cursor-pointer"
+              className="hidden [@media(max-height:500px)]:flex lg:!hidden min-h-[38px] min-w-[38px] items-center justify-center border border-[#243B61] bg-[#0E2240] text-slate-200 hover:text-[#D4AF37] cursor-pointer rounded-md"
             >
               {mobileDrawerOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -527,9 +571,9 @@ export function GameLayout({
             <Link
               to="/profile"
               aria-label="Owner profile"
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center text-[#D4AF37]"
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center text-[#D4AF37]"
             >
-              <span className="w-7 h-7 bg-[#1E40AF] border border-[#D4AF37]/70 flex items-center justify-center">
+              <span className="w-7 h-7 bg-[#1E40AF] border border-[#D4AF37]/70 flex items-center justify-center rounded-sm">
                 {renderFranchiseEmblemIcon(player.franchiseEmblem || 'crown', 'w-3.5 h-3.5')}
               </span>
             </Link>
@@ -546,6 +590,49 @@ export function GameLayout({
           </div>
         </div>
       </header>
+
+      {!isBrowserOnline && (
+        <div className="shrink-0 bg-[#7F1D1D] text-white border-b border-rose-400/50 px-3 sm:px-6 py-1.5 flex items-center justify-between gap-3 text-xs">
+          <span className="font-display-sans font-semibold truncate">
+            Offline Mode: Ranked matches, Official Leagues, Career progression, and Online Multiplayer are locked until reconnected.
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate('/play?offline=1')}
+            className="bg-[#D4AF37] text-[#0B1B33] font-display-sans font-bold text-[11px] px-2.5 py-1 rounded-sm whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Offline Practice
+          </button>
+        </div>
+      )}
+
+      {matchedNotification?.status === 'matched' && matchedNotification.matchedRoomId && (
+        <div className="shrink-0 bg-[#1E40AF] text-white border-b border-[#D4AF37] px-3 sm:px-6 py-1.5 flex items-center justify-between gap-3 text-xs">
+          <span className="font-display-sans font-semibold truncate">
+            Ranked Matchmaking Ready: {matchedNotification.leagueCode} Room {matchedNotification.matchedRoomCode}
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const rid = matchedNotification.matchedRoomId!;
+                clearMatchedNotification();
+                navigate(`/auctions/${rid}`);
+              }}
+              className="bg-[#D4AF37] text-[#0B1B33] font-display-sans font-bold text-[11px] px-3 py-1 rounded-sm cursor-pointer"
+            >
+              Enter Room
+            </button>
+            <button
+              type="button"
+              onClick={clearMatchedNotification}
+              className="text-slate-200 hover:text-white text-[11px] cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {maintenanceMode && (
         <div className="shrink-0 bg-amber-50 border-b border-[#F59E0B]/40 px-4 py-1 text-center text-[11px] font-display-sans font-semibold text-amber-950">
@@ -567,11 +654,11 @@ export function GameLayout({
             className="flex-1"
             onClick={() => setMobileDrawerOpen(false)}
           />
-          <nav className="w-80 max-w-[85vw] bg-[#0B1B33] text-white h-full border-l border-[#1F3352] p-4 flex flex-col justify-between overflow-y-auto hud-scroll">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2.5 pb-3 border-b border-[#1F3352]">
+          <nav className="w-80 max-w-[85vw] bg-[#0B1B33] text-white h-full border-l border-[#1F3352] p-3.5 flex flex-col justify-between overflow-y-auto hud-scroll">
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2.5 pb-2.5 border-b border-[#1F3352]">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 bg-[#1E40AF] border border-[#D4AF37]/60 flex items-center justify-center text-[#D4AF37] shrink-0">
+                  <div className="w-8 h-8 bg-[#1E40AF] border border-[#D4AF37]/60 flex items-center justify-center text-[#D4AF37] shrink-0">
                     {renderFranchiseEmblemIcon(player.franchiseEmblem || 'crown', 'w-4 h-4')}
                   </div>
                   <div className="min-w-0">
@@ -587,7 +674,7 @@ export function GameLayout({
                   type="button"
                   onClick={() => setMobileDrawerOpen(false)}
                   aria-label="Close menu"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -595,7 +682,7 @@ export function GameLayout({
 
               {MOBILE_DRAWER_SECTIONS.map((sec) => (
                 <div key={sec.heading}>
-                  <p className="px-2 mb-1.5 font-display-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+                  <p className="px-2 mb-1 font-display-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
                     {sec.heading}
                   </p>
                   <div className="space-y-0.5">
@@ -607,7 +694,7 @@ export function GameLayout({
                           key={item.to}
                           to={item.to}
                           onClick={() => setMobileDrawerOpen(false)}
-                          className={`flex items-center gap-3 px-3 min-h-[42px] text-xs font-display-sans font-medium transition-colors whitespace-nowrap ${
+                          className={`flex items-center gap-2.5 px-3 min-h-[38px] text-xs font-display-sans font-medium transition-colors whitespace-nowrap rounded-md ${
                             active
                               ? 'bg-[#D4AF37] text-[#0B1B33] font-bold'
                               : 'text-slate-200 hover:bg-[#13294B] hover:text-white'
@@ -629,7 +716,7 @@ export function GameLayout({
             <button
               type="button"
               onClick={handleLogout}
-              className="mt-4 w-full flex items-center justify-center gap-2 border border-[#243B61] min-h-[44px] text-xs font-display-sans font-semibold text-slate-200 hover:text-white hover:bg-[#13294B] cursor-pointer"
+              className="mt-4 w-full flex items-center justify-center gap-2 border border-[#243B61] min-h-[40px] text-xs font-display-sans font-semibold text-slate-200 hover:text-white hover:bg-[#13294B] cursor-pointer rounded-md"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
               <span>Sign Out</span>
@@ -645,15 +732,15 @@ export function GameLayout({
             {children}
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-4">
-            <div className="shrink-0 mb-2.5 sm:mb-3.5 flex items-center justify-between gap-3 border-b border-[#E2DDD3] pb-2 sm:pb-2.5">
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 lg:px-8 py-2 sm:py-4">
+            <div className="shrink-0 mb-2 sm:mb-3.5 flex items-center justify-between gap-2.5 border-b border-[#E2DDD3] pb-1.5 sm:pb-2.5">
               <div className="min-w-0">
-                <h1 className="font-editorial text-lg sm:text-2xl font-bold text-[#0B1B33] tracking-tight truncate">
+                <h1 className="font-editorial text-base sm:text-2xl font-bold text-[#0B1B33] tracking-tight truncate">
                   {title}
                 </h1>
                 {subtitle && <p className="hidden sm:block mt-0.5 text-xs text-[#475569] truncate">{subtitle}</p>}
               </div>
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 {headerActions}
                 <div className="hidden md:flex items-center gap-1.5 text-xs font-display-sans text-[#475569]">
                   <Compass className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
@@ -705,6 +792,13 @@ export function GameLayout({
           <span>More</span>
         </button>
       </nav>
+
+      <SocialMatchmakingDrawer
+        open={socialDrawerOpen}
+        initialTab={socialDrawerTab}
+        onClose={() => setSocialDrawerOpen(false)}
+        onNavigate={(route) => navigate(route)}
+      />
     </div>
   );
 }

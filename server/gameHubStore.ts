@@ -10,11 +10,14 @@ import type {
   GameHubDashboardData,
   GameNotificationCategory,
   GameNotificationRecord,
+  MatchmakingTicket,
+  OfficialLeagueSeason,
   PlayerRole,
   UserProfile,
 } from '../src/types/domain.ts';
 import { auctionEngine } from './auctionEngine.ts';
 import { aiPerformanceService } from './ai/aiPerformanceService.ts';
+import { competitiveRankStore } from './competitiveRankStore.ts';
 import { playerStore } from './playerStore.ts';
 
 let activeTournamentProvider: ((user: UserProfile) => GameHubDashboardData['activeTournament']) | null = null;
@@ -40,6 +43,42 @@ export function registerFranchiseOverviewSummaryProvider(
   fn: (user: UserProfile) => GameHubDashboardData['franchiseOverviewSummary'],
 ) {
   franchiseOverviewSummaryProvider = fn;
+}
+
+let careerSummaryProvider:
+  | ((user: UserProfile) => {
+      activeCareerSave: GameHubDashboardData['activeCareerSave'];
+      careerSavesCount: number;
+      trophiesCount: number;
+    })
+  | null = null;
+export function registerCareerSummaryProvider(
+  fn: (user: UserProfile) => {
+    activeCareerSave: GameHubDashboardData['activeCareerSave'];
+    careerSavesCount: number;
+    trophiesCount: number;
+  },
+) {
+  careerSummaryProvider = fn;
+}
+
+let socialSummaryProvider:
+  | ((user: UserProfile) => GameHubDashboardData['onlinePresenceSummary'])
+  | null = null;
+export function registerSocialSummaryProvider(
+  fn: (user: UserProfile) => GameHubDashboardData['onlinePresenceSummary'],
+) {
+  socialSummaryProvider = fn;
+}
+
+let onlineLeaguesProvider: (() => OfficialLeagueSeason[]) | null = null;
+export function registerOnlineLeaguesProvider(fn: () => OfficialLeagueSeason[]) {
+  onlineLeaguesProvider = fn;
+}
+
+let matchmakingTicketProvider: ((userId: string) => MatchmakingTicket | null) | null = null;
+export function registerMatchmakingTicketProvider(fn: (userId: string) => MatchmakingTicket | null) {
+  matchmakingTicketProvider = fn;
 }
 
 function emptyRoleCounts(): Record<PlayerRole, number> {
@@ -72,6 +111,18 @@ class GameHubStore {
       promoBannerCtaLabel: 'Enter Challenge Arena',
       promoBannerCtaRoute: '/challenges',
       featuredModes: ['solo', 'multiplayer', 'challenge', 'quick', 'custom'],
+      visibleLobbyModes: [
+        'career',
+        'auction',
+        'tournament',
+        'multiplayer',
+        'challenge',
+        'custom',
+        'franchise',
+        'records',
+      ],
+      featuredPlayerIds: [],
+      heroBackdropUrl: '/src/assets/images/hero_stadium_twilight_1797259581759.jpg',
       featuredChallengeId: 'chal-06',
       visibleLeagueCodes: ['AUS', 'WI', 'ZAF', 'PAK', 'ENG', 'IND'],
       updatedByEmail: null,
@@ -550,13 +601,25 @@ class GameHubStore {
     const { items: publishedPool } = playerStore.queryPublicPlayers({
       category: 'all',
       page: 1,
-      pageSize: 36,
+      pageSize: 60,
     });
     const sortedByOvr = [...publishedPool].sort(
       (a, b) => b.ratings.overallRating - a.ratings.overallRating,
     );
     const pickedFeatured: typeof sortedByOvr = [];
     const seenIds = new Set<string>();
+
+    // First honor admin-configured featured players & exact ordering when set
+    const configuredIds = this.homeConfig.featuredPlayerIds ?? [];
+    for (const id of configuredIds) {
+      const match = publishedPool.find((p) => p.id === id);
+      if (match && !seenIds.has(match.id)) {
+        pickedFeatured.push(match);
+        seenIds.add(match.id);
+      }
+      if (pickedFeatured.length >= 6) break;
+    }
+
     const desiredRoles: PlayerRole[] = [
       'Batter',
       'Fast Bowler',
@@ -566,6 +629,7 @@ class GameHubStore {
       'Bowling All-rounder',
     ];
     for (const r of desiredRoles) {
+      if (pickedFeatured.length >= 6) break;
       const match = sortedByOvr.find((p) => p.primaryRole === r && !seenIds.has(p.id));
       if (match) {
         pickedFeatured.push(match);
@@ -596,6 +660,33 @@ class GameHubStore {
         };
 
     const activeTournamentsList = tournamentListProvider ? tournamentListProvider(user) : [];
+    const careerProjection = careerSummaryProvider
+      ? careerSummaryProvider(user)
+      : { activeCareerSave: null, careerSavesCount: 0, trophiesCount: 0 };
+
+    const onlinePresenceSummary = socialSummaryProvider
+      ? socialSummaryProvider(user)
+      : {
+          onlineOwnersCount: 1,
+          friendsOnlineCount: 0,
+          pendingFriendRequestsCount: 0,
+          pendingInvitesCount: 0,
+          unreadSocialCount: 0,
+        };
+    const onlineLeaguesPreview = onlineLeaguesProvider ? onlineLeaguesProvider() : [];
+    const upcomingOnlineMatches: GameHubDashboardData['upcomingOnlineMatches'] = activeTournamentsList
+      .filter((t) => Boolean(t.nextMatchId))
+      .slice(0, 4)
+      .map((t) => ({
+        matchId: t.nextMatchId!,
+        tournamentId: t.id,
+        tournamentName: t.name,
+        leagueCode: t.leagueName,
+        opponentName: t.nextMatchLabel || 'Scheduled Fixture',
+        cricketFormat: t.cricketFormat,
+        stageLabel: t.stageLabel,
+        competitionMode: 'online_casual',
+      }));
 
     return {
       homeConfig: this.homeConfig,
@@ -614,8 +705,11 @@ class GameHubStore {
         playersAcquiredTotal,
         challengesCompleted: passedChallengeIds.size,
         unlockedLeaguesCount,
-        totalLeaguesCount: visibleLeagues.length,
+        totalLeaguesCount: onlineLeaguesPreview.length > 0 ? onlineLeaguesPreview.length : visibleLeagues.length,
       },
+      activeCareerSave: careerProjection.activeCareerSave,
+      careerSavesCount: careerProjection.careerSavesCount,
+      trophiesCount: careerProjection.trophiesCount,
       continueAuction: continueRoom,
       recentAuctions,
       recentActivity: recentActivity.slice(0, 6),
@@ -623,13 +717,18 @@ class GameHubStore {
       featuredChallenge,
       challengeCount: allChallenges.length,
       activeChallengesPreview: allChallenges.slice(0, 3),
-      availableLeaguesCount: visibleLeagues.length,
-      starterLeagueName: starterLeague?.name ?? 'Southern Bash League',
+      availableLeaguesCount: onlineLeaguesPreview.length > 0 ? onlineLeaguesPreview.length : visibleLeagues.length,
+      starterLeagueName: starterLeague?.name ?? 'Big Bash League',
       achievementsUnlockedCount: achievements.filter((a) => a.unlocked).length,
       featuredPlayers: pickedFeatured,
       franchiseOverviewSummary,
       activeTournamentsList,
       activeTournament: activeTournamentProvider ? activeTournamentProvider(user) : null,
+      competitiveProfile: competitiveRankStore.getSnapshot(user.id),
+      onlinePresenceSummary,
+      onlineLeaguesPreview,
+      upcomingOnlineMatches,
+      activeMatchmakingTicket: matchmakingTicketProvider ? matchmakingTicketProvider(user.id) : null,
     };
   }
 

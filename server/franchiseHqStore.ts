@@ -88,7 +88,7 @@ class FranchiseHqStore {
         minReservePerSlot: preset.minReservePerSlot,
         minSquadSize: 11,
         maxSquadSize: 22,
-        maxOverseas: league.code === 'IND' ? 8 : Math.max(3, preset.defaultOverseasCap),
+        maxOverseas: league.code === 'IPL' || league.code === 'IND' ? 8 : Math.max(3, preset.defaultOverseasCap),
         playingXISize: 11,
         minWicketkeepers: 1,
         minBowlers: 3,
@@ -102,13 +102,41 @@ class FranchiseHqStore {
     }
   }
 
+  private resolveLeagueCode(leagueCode?: string): string {
+    const legacyAliases: Record<string, string> = {
+      AUS: 'BBL',
+      IND: 'IPL',
+      ENG: 'THE_HUNDRED',
+      PAK: 'PSL',
+      RSA: 'SA20',
+      WI: 'CPL',
+      SL: 'LPL',
+      BAN: 'BPL',
+      UAE: 'ILT20',
+      USA: 'MLC',
+    };
+    const raw = (leagueCode ?? '').trim().toUpperCase();
+    if (!raw) return 'BBL';
+    if (this.squadRules.has(raw)) return raw;
+    return legacyAliases[raw] ?? raw;
+  }
+
   // ---- League Rules Admin ----
   listLeagueSquadRules(): LeagueSquadRuleConfig[] {
     return Array.from(this.squadRules.values());
   }
 
   getLeagueSquadRule(leagueCode?: string): LeagueSquadRuleConfig {
-    return (leagueCode ? this.squadRules.get(leagueCode) : undefined) ?? this.squadRules.get('AUS')!;
+    const resolved = this.resolveLeagueCode(leagueCode);
+    const rule =
+      this.squadRules.get(resolved) ??
+      this.squadRules.get('BBL') ??
+      this.squadRules.get('IPL') ??
+      this.squadRules.values().next().value;
+    if (!rule) {
+      throw new Error('No league squad rules initialized');
+    }
+    return rule;
   }
 
   updateLeagueSquadRule(
@@ -116,7 +144,7 @@ class FranchiseHqStore {
     patch: Partial<LeagueSquadRuleConfig>,
     actorEmail: string,
   ): LeagueSquadRuleConfig | null {
-    const existing = this.squadRules.get(leagueCode);
+    const existing = this.squadRules.get(this.resolveLeagueCode(leagueCode));
     if (!existing) return null;
 
     const minSquadSize = Math.max(5, Math.min(20, Math.round(patch.minSquadSize ?? existing.minSquadSize)));
@@ -226,7 +254,7 @@ class FranchiseHqStore {
     }
   }
 
-  private getOrCreatePurse(userId: string, preferredLeagueCode = 'AUS'): PurseLedgerState {
+  private getOrCreatePurse(userId: string, preferredLeagueCode = 'BBL'): PurseLedgerState {
     let purse = this.pursesByUser.get(userId);
     if (!purse) {
       const rules = this.getLeagueSquadRule(preferredLeagueCode);
@@ -1022,7 +1050,7 @@ class FranchiseHqStore {
     const primaryLeagueCode =
       activeAssignments[0]?.leagueCode ??
       this.strategiesByUser.get(user.id)?.leagueCode ??
-      'AUS';
+      'BBL';
     const leagueRules = this.getLeagueSquadRule(primaryLeagueCode);
     const purse = this.getOrCreatePurse(user.id, primaryLeagueCode);
     const balanceReport = this.computeSquadBalance(activeAssignments, leagueRules);
