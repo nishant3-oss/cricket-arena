@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Eye, Gavel, Pause, Play, RefreshCw, Square, X } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout.tsx';
+import { useAuth } from '../../context/AuthContext.tsx';
 import { apiRequest, ApiError } from '../../lib/api.ts';
 import {
   EditorialCard,
@@ -9,16 +10,26 @@ import {
   StatusText,
   type BannerNotice,
 } from '../../components/ui/EditorialPrimitives.tsx';
-import { formatAuctionMoney } from '../../lib/auctionRules.ts';
+import {
+  formatAuctionMoney,
+  getPursePresetsForCurrency,
+  SUPPORTED_AUCTION_CURRENCIES,
+} from '../../lib/auctionRules.ts';
 import type { AuctionRoomState, AuctionRoomSummary } from '../../types/domain.ts';
 
 export function AdminAuctionsPage() {
+  const { admin } = useAuth();
+  const isSuperAdmin = admin?.roleSlug === 'super_admin';
   const [auctions, setAuctions] = useState<AuctionRoomSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [notice, setNotice] = useState<BannerNotice | null>(null);
   const [inspectRoom, setInspectRoom] = useState<AuctionRoomState | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [savingEconomy, setSavingEconomy] = useState(false);
+  const [economyCurrency, setEconomyCurrency] = useState<string>('INR');
+  const [economyPurseDraft, setEconomyPurseDraft] = useState<string>('');
+  const [franchisePurseDrafts, setFranchisePurseDrafts] = useState<Record<string, string>>({});
 
   const loadAuctions = useCallback(async () => {
     setLoading(true);
@@ -39,15 +50,56 @@ export function AdminAuctionsPage() {
     void loadAuctions();
   }, [loadAuctions]);
 
+  const syncEconomyDrafts = (room: AuctionRoomState) => {
+    setEconomyCurrency(room.rules.currency);
+    setEconomyPurseDraft(String(room.rules.startingPurse));
+    const map: Record<string, string> = {};
+    for (const f of room.franchises) {
+      map[f.id] = String(f.remainingPurse);
+    }
+    setFranchisePurseDrafts(map);
+  };
+
   const handleInspect = async (id: string) => {
     try {
       const res = await apiRequest<{ room: AuctionRoomState }>(`/api/admin/auctions/${id}`);
       setInspectRoom(res.room);
+      syncEconomyDrafts(res.room);
     } catch (err) {
       setNotice({
         type: 'error',
         message: err instanceof ApiError ? err.message : 'Unable to inspect room.',
       });
+    }
+  };
+
+  const handleSaveEconomy = async (patch: {
+    currency?: string;
+    startingPurse?: number;
+    franchisePurseOverrides?: Record<string, number>;
+  }) => {
+    if (!inspectRoom) return;
+    setSavingEconomy(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ room: AuctionRoomState }>(
+        `/api/admin/auctions/${inspectRoom.summary.id}/economy`,
+        { method: 'PATCH', body: patch },
+      );
+      setInspectRoom(res.room);
+      syncEconomyDrafts(res.room);
+      await loadAuctions();
+      setNotice({
+        type: 'success',
+        message: `Updated economy for ${res.room.summary.roomCode} (${res.room.rules.currency}).`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to update room economy.',
+      });
+    } finally {
+      setSavingEconomy(false);
     }
   };
 
@@ -262,20 +314,183 @@ export function AdminAuctionsPage() {
               </div>
 
               <div className="p-6 space-y-6 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {inspectRoom.franchises.map((f) => (
-                    <div key={f.id} className="p-3 bg-[#10233F] border border-[#1F3352]">
-                      <div className="flex justify-between font-bold text-white">
-                        <span>{f.franchiseName}</span>
-                        <span className="font-mono text-[#D4AF37]">
-                          {formatAuctionMoney(f.remainingPurse, inspectRoom.rules.currency)}
-                        </span>
-                      </div>
-                      <p className="text-slate-400 mt-0.5">
-                        {f.ownerDisplayName} · Squad {f.squadCount}/{inspectRoom.rules.maxSquadSize}
-                      </p>
+                {/* Purse & Currency Management */}
+                {inspectRoom.summary.status !== 'completed' && inspectRoom.summary.status !== 'cancelled' && (
+                  <div className="p-4 bg-[#10233F] border border-[#2A4166] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
+                        Purse &amp; Currency Governance
+                      </h4>
+                      <span className="font-mono text-[11px] text-slate-300">
+                        Active: {inspectRoom.rules.currency} · Starting{' '}
+                        <strong className="text-white">
+                          {formatAuctionMoney(inspectRoom.rules.startingPurse, inspectRoom.rules.currency)}
+                        </strong>
+                      </span>
                     </div>
-                  ))}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                          Auction Currency {inspectRoom.summary.status !== 'lobby' && '(Locked after start)'}
+                        </label>
+                        <select
+                          value={economyCurrency}
+                          disabled={savingEconomy || inspectRoom.summary.status !== 'lobby'}
+                          onChange={(e) => {
+                            const nextCurr = e.target.value;
+                            setEconomyCurrency(nextCurr);
+                            void handleSaveEconomy({ currency: nextCurr });
+                          }}
+                          className="w-full bg-[#0B1B33] border border-[#293852] px-2.5 py-2 text-white text-xs disabled:opacity-50"
+                        >
+                          {SUPPORTED_AUCTION_CURRENCIES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                          Room Starting Purse ({isSuperAdmin ? 'Super Admin' : 'Read-Only'})
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={500000}
+                            max={50000000000}
+                            step={inspectRoom.rules.currency === 'INR' ? 10000000 : 250000}
+                            disabled={!isSuperAdmin || savingEconomy}
+                            value={economyPurseDraft}
+                            onChange={(e) => setEconomyPurseDraft(e.target.value)}
+                            className="w-full bg-[#0B1B33] border border-[#293852] px-2.5 py-2 text-white font-mono text-xs disabled:opacity-50"
+                          />
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              disabled={savingEconomy}
+                              onClick={() => {
+                                const parsed = Number(economyPurseDraft);
+                                if (Number.isFinite(parsed) && parsed >= 500000) {
+                                  void handleSaveEconomy({ startingPurse: Math.round(parsed) });
+                                }
+                              }}
+                              className="bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-50 text-[#0B1B33] font-display-sans font-bold px-3 py-2 cursor-pointer whitespace-nowrap"
+                            >
+                              Apply
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isSuperAdmin && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {getPursePresetsForCurrency(inspectRoom.rules.currency).map((preset) => (
+                          <button
+                            key={preset.amount}
+                            type="button"
+                            disabled={savingEconomy}
+                            onClick={() => {
+                              setEconomyPurseDraft(String(preset.amount));
+                              void handleSaveEconomy({ startingPurse: preset.amount });
+                            }}
+                            className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer ${
+                              inspectRoom.rules.startingPurse === preset.amount
+                                ? 'bg-[#D4AF37] text-[#0B1B33] border-[#D4AF37]'
+                                : 'bg-[#0B1B33] text-slate-300 border-[#293852] hover:border-[#D4AF37]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
+                      Franchise Purses ({inspectRoom.franchises.length})
+                    </h4>
+                    {isSuperAdmin &&
+                      inspectRoom.summary.status !== 'completed' &&
+                      inspectRoom.summary.status !== 'cancelled' && (
+                        <button
+                          type="button"
+                          disabled={savingEconomy}
+                          onClick={() => {
+                            const overrides: Record<string, number> = {};
+                            for (const f of inspectRoom.franchises) {
+                              const parsed = Number(franchisePurseDrafts[f.id]);
+                              if (Number.isFinite(parsed) && parsed >= 0) {
+                                overrides[f.id] = Math.round(parsed);
+                              }
+                            }
+                            if (Object.keys(overrides).length > 0) {
+                              void handleSaveEconomy({ franchisePurseOverrides: overrides });
+                            }
+                          }}
+                          className="bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-50 text-[#0B1B33] font-display-sans font-bold px-2.5 py-1 text-[11px] cursor-pointer"
+                        >
+                          Save All Team Purses
+                        </button>
+                      )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {inspectRoom.franchises.map((f) => (
+                      <div key={f.id} className="p-3 bg-[#10233F] border border-[#1F3352] space-y-2">
+                        <div className="flex justify-between font-bold text-white">
+                          <span>{f.franchiseName}</span>
+                          <span className="font-mono text-[#D4AF37]">
+                            {formatAuctionMoney(f.remainingPurse, inspectRoom.rules.currency)}
+                          </span>
+                        </div>
+                        <p className="text-slate-400">
+                          {f.ownerDisplayName} · Squad {f.squadCount}/{inspectRoom.rules.maxSquadSize}
+                        </p>
+                        {isSuperAdmin &&
+                          inspectRoom.summary.status !== 'completed' &&
+                          inspectRoom.summary.status !== 'cancelled' && (
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={50000000000}
+                                step={inspectRoom.rules.currency === 'INR' ? 10000000 : 250000}
+                                value={franchisePurseDrafts[f.id] ?? String(f.remainingPurse)}
+                                aria-label={`Remaining purse for ${f.franchiseName}`}
+                                onChange={(e) =>
+                                  setFranchisePurseDrafts((prev) => ({
+                                    ...prev,
+                                    [f.id]: e.target.value,
+                                  }))
+                                }
+                                className="flex-1 bg-[#0B1B33] border border-[#293852] px-2 py-1 text-white font-mono text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingEconomy}
+                                onClick={() => {
+                                  const parsed = Number(franchisePurseDrafts[f.id]);
+                                  if (Number.isFinite(parsed) && parsed >= 0) {
+                                    void handleSaveEconomy({
+                                      franchisePurseOverrides: { [f.id]: Math.round(parsed) },
+                                    });
+                                  }
+                                }}
+                                className="border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0B1B33] font-display-sans font-bold px-2 py-1 text-[10px] cursor-pointer"
+                              >
+                                Set
+                              </button>
+                            </div>
+                          )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
                 <div>

@@ -25,6 +25,7 @@ import { onlineLeagueStore } from './server/onlineLeagueStore.ts';
 import { socialOnlineStore } from './server/socialOnlineStore.ts';
 import { attachLobbyWebSocketServer } from './server/lobbyWs.ts';
 import { generateSamplePlayerCsv } from './src/lib/csvUtils.ts';
+import { isSupportedAuctionCurrency } from './src/lib/auctionRules.ts';
 import { PLAYER_ROLES } from './src/lib/ratingsEngine.ts';
 import type {
   AdminRoleSlug,
@@ -1360,7 +1361,11 @@ export function createApiApp(): express.Express {
           ? body.aiDifficulty
           : 'Normal',
       speedPreset: body.speedPreset === 'Fast' || body.speedPreset === 'Tactical' ? body.speedPreset : 'Normal',
-      customStartingPurse: typeof body.customStartingPurse === 'number' ? body.customStartingPurse : undefined,
+      customCurrency: isSupportedAuctionCurrency(body.customCurrency) ? body.customCurrency.trim().toUpperCase() : undefined,
+      customStartingPurse:
+        typeof body.customStartingPurse === 'number' && Number.isFinite(body.customStartingPurse)
+          ? body.customStartingPurse
+          : undefined,
       customMaxSquad: typeof body.customMaxSquad === 'number' ? body.customMaxSquad : undefined,
       customMaxOverseas: typeof body.customMaxOverseas === 'number' ? body.customMaxOverseas : undefined,
     });
@@ -1402,7 +1407,15 @@ export function createApiApp(): express.Express {
         speedPreset: validSpeed,
         pacingPreset: validPacing ?? (!validSpeed ? 'Extended' : undefined),
         customPacing: typeof body.customPacing === 'object' && body.customPacing ? body.customPacing : undefined,
-        customStartingPurse: typeof body.customStartingPurse === 'number' ? body.customStartingPurse : undefined,
+        customCurrency: isSupportedAuctionCurrency(body.customCurrency)
+          ? body.customCurrency.trim().toUpperCase()
+          : onlineLeagueStore.getLeague(
+              typeof body.leagueCode === 'string' && body.leagueCode ? body.leagueCode : 'IND',
+            )?.currency,
+        customStartingPurse:
+          typeof body.customStartingPurse === 'number' && Number.isFinite(body.customStartingPurse)
+            ? body.customStartingPurse
+            : undefined,
         customMaxSquad: typeof body.customMaxSquad === 'number' ? body.customMaxSquad : undefined,
         customMaxOverseas: typeof body.customMaxOverseas === 'number' ? body.customMaxOverseas : undefined,
         customFranchiseCount:
@@ -1469,7 +1482,15 @@ export function createApiApp(): express.Express {
         pacingPreset: validPacing ?? (!validSpeed ? 'Extended' : undefined),
         customPacing: typeof body.customPacing === 'object' && body.customPacing ? body.customPacing : undefined,
         playerPoolRule: typeof body.playerPoolRule === 'string' ? body.playerPoolRule : 'all',
-        customStartingPurse: typeof body.customStartingPurse === 'number' ? body.customStartingPurse : undefined,
+        customCurrency: isSupportedAuctionCurrency(body.customCurrency)
+          ? body.customCurrency.trim().toUpperCase()
+          : onlineLeagueStore.getLeague(
+              typeof body.leagueCode === 'string' && body.leagueCode ? body.leagueCode : 'IPL',
+            )?.currency,
+        customStartingPurse:
+          typeof body.customStartingPurse === 'number' && Number.isFinite(body.customStartingPurse)
+            ? body.customStartingPurse
+            : undefined,
         customMaxSquad: typeof body.customMaxSquad === 'number' ? body.customMaxSquad : undefined,
         customMaxOverseas: typeof body.customMaxOverseas === 'number' ? body.customMaxOverseas : undefined,
         customFranchiseCount:
@@ -1852,6 +1873,83 @@ export function createApiApp(): express.Express {
           severity: 'critical',
           summary: `Administrator finalized auction ${room.summary.roomCode} early.`,
           metadata: { roomCode: room.summary.roomCode },
+        });
+        res.json({ room });
+      } catch (err) {
+        res.status(400).json({ error: translateAuctionError(err) });
+      }
+    },
+  );
+
+  app.patch(
+    '/api/admin/auctions/:id/economy',
+    requireAdminAuth,
+    requireAdminPermission('auctions.manage'),
+    (req: AuthedAdminRequest, res) => {
+      try {
+        const b = req.body ?? {};
+        if (b.currency !== undefined && !isSupportedAuctionCurrency(b.currency)) {
+          res.status(400).json({ error: 'Unsupported auction currency code.' });
+          return;
+        }
+        const wantsPurseChange = b.startingPurse !== undefined || b.franchisePurseOverrides !== undefined;
+        if (wantsPurseChange && req.admin!.roleSlug !== 'super_admin') {
+          res.status(403).json({
+            error: 'Only a Super Admin can modify auction room or franchise purses.',
+          });
+          return;
+        }
+        if (
+          b.startingPurse !== undefined &&
+          (typeof b.startingPurse !== 'number' ||
+            !Number.isFinite(b.startingPurse) ||
+            b.startingPurse < 500000 ||
+            b.startingPurse > 50000000000)
+        ) {
+          res.status(400).json({
+            error: 'Starting purse must be between 500,000 and 50,000,000,000.',
+          });
+          return;
+        }
+
+        let validatedOverrides: Record<string, number> | undefined;
+        if (b.franchisePurseOverrides !== undefined) {
+          if (!b.franchisePurseOverrides || typeof b.franchisePurseOverrides !== 'object' || Array.isArray(b.franchisePurseOverrides)) {
+            res.status(400).json({ error: 'Invalid franchisePurseOverrides payload.' });
+            return;
+          }
+          validatedOverrides = {};
+          for (const [franchiseId, amount] of Object.entries(b.franchisePurseOverrides as Record<string, unknown>)) {
+            if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 50000000000) {
+              res.status(400).json({
+                error: 'Each franchise purse override must be between 0 and 50,000,000,000.',
+              });
+              return;
+            }
+            validatedOverrides[franchiseId] = amount;
+          }
+        }
+
+        const room = auctionEngine.adminUpdateRoomEconomy(String(req.params.id), {
+          currency: typeof b.currency === 'string' ? b.currency.trim().toUpperCase() : undefined,
+          startingPurse: typeof b.startingPurse === 'number' ? b.startingPurse : undefined,
+          franchisePurseOverrides: validatedOverrides,
+        });
+        arenaStore.recordAudit({
+          actorAdminId: req.admin!.id,
+          actorEmail: req.admin!.email,
+          actorRole: req.admin!.roleName,
+          action: 'ADMIN_ROOM_ECONOMY_UPDATED',
+          targetType: 'auction_room',
+          targetId: room.summary.id,
+          severity: 'warning',
+          summary: `Administrator updated economy for room ${room.summary.roomCode} (${room.rules.currency}).`,
+          metadata: {
+            roomCode: room.summary.roomCode,
+            currency: room.rules.currency,
+            startingPurse: room.rules.startingPurse,
+            overrideCount: validatedOverrides ? Object.keys(validatedOverrides).length : 0,
+          },
         });
         res.json({ room });
       } catch (err) {
@@ -3860,6 +3958,22 @@ export function createApiApp(): express.Express {
           res.status(400).json({ error: 'League code and name are required.' });
           return;
         }
+        if (b.currency !== undefined && !isSupportedAuctionCurrency(b.currency)) {
+          res.status(400).json({ error: 'Unsupported auction currency code.' });
+          return;
+        }
+        if (
+          b.purseAmount !== undefined &&
+          (typeof b.purseAmount !== 'number' ||
+            !Number.isFinite(b.purseAmount) ||
+            b.purseAmount < 500000 ||
+            b.purseAmount > 50000000000)
+        ) {
+          res.status(400).json({
+            error: 'Purse amount must be between 500,000 and 50,000,000,000.',
+          });
+          return;
+        }
         const created = onlineLeagueStore.adminCreateCustomLeague(
           {
             code: String(b.code),
@@ -3869,6 +3983,7 @@ export function createApiApp(): express.Express {
             cricketFormat: b.cricketFormat === 'T10' ? 'T10' : 'T20',
             seasonLabel: typeof b.seasonLabel === 'string' ? b.seasonLabel : undefined,
             isRanked: b.isRanked !== false,
+            currency: typeof b.currency === 'string' ? b.currency.trim().toUpperCase() : undefined,
             purseAmount: typeof b.purseAmount === 'number' ? b.purseAmount : undefined,
             minSquadSize: typeof b.minSquadSize === 'number' ? b.minSquadSize : undefined,
             maxSquadSize: typeof b.maxSquadSize === 'number' ? b.maxSquadSize : undefined,
@@ -3915,6 +4030,28 @@ export function createApiApp(): express.Express {
           res.status(400).json({ error: 'Competing teams count must be a number between 2 and 20.' });
           return;
         }
+        if (b.purseAmount !== undefined && req.admin!.roleSlug !== 'super_admin') {
+          res.status(403).json({
+            error: 'Only a Super Admin can change the league starting purse.',
+          });
+          return;
+        }
+        if (
+          b.purseAmount !== undefined &&
+          (typeof b.purseAmount !== 'number' ||
+            !Number.isFinite(b.purseAmount) ||
+            b.purseAmount < 500000 ||
+            b.purseAmount > 50000000000)
+        ) {
+          res.status(400).json({
+            error: 'Purse amount must be between 500,000 and 50,000,000,000.',
+          });
+          return;
+        }
+        if (b.currency !== undefined && !isSupportedAuctionCurrency(b.currency)) {
+          res.status(400).json({ error: 'Unsupported auction currency code.' });
+          return;
+        }
         const validStatuses: OnlineLeagueStatus[] = [
           'registration_open',
           'active',
@@ -3933,6 +4070,7 @@ export function createApiApp(): express.Express {
             isRanked: typeof b.isRanked === 'boolean' ? b.isRanked : undefined,
             minHumanOwners: typeof b.minHumanOwners === 'number' ? b.minHumanOwners : undefined,
             maxFranchises: typeof b.maxFranchises === 'number' ? b.maxFranchises : undefined,
+            currency: typeof b.currency === 'string' ? b.currency.trim().toUpperCase() : undefined,
             purseAmount: typeof b.purseAmount === 'number' ? b.purseAmount : undefined,
             minSquadSize: typeof b.minSquadSize === 'number' ? b.minSquadSize : undefined,
             maxSquadSize: typeof b.maxSquadSize === 'number' ? b.maxSquadSize : undefined,

@@ -10,6 +10,7 @@ import { auctionEngine } from './auctionEngine.ts';
 import { gameHubStore, registerOnlineLeaguesProvider } from './gameHubStore.ts';
 import { arenaStore } from './store.ts';
 import { tournamentStore } from './tournamentStore.ts';
+import { normalizeAuctionCurrency } from '../src/lib/auctionRules.ts';
 
 class OnlineLeagueStore {
   private leagues = new Map<string, OfficialLeagueSeason>();
@@ -158,6 +159,7 @@ class OnlineLeagueStore {
         pacingPreset: 'Standard',
         playerPoolRule: 'all',
         customStartingPurse: league.purseAmount,
+        customCurrency: league.currency,
         customMaxSquad: league.maxSquadSize,
         customMaxOverseas: league.maxOverseas,
         customFranchiseCount: league.maxFranchises,
@@ -276,6 +278,7 @@ class OnlineLeagueStore {
       minHumanOwners: number;
       maxFranchises: number;
       purseAmount: number;
+      currency: string;
       minSquadSize: number;
       maxSquadSize: number;
       maxOverseas: number;
@@ -312,8 +315,11 @@ class OnlineLeagueStore {
     if (typeof patch.minHumanOwners === 'number' && Number.isFinite(patch.minHumanOwners)) {
       league.minHumanOwners = Math.max(1, Math.min(league.maxFranchises, Math.round(patch.minHumanOwners)));
     }
-    if (typeof patch.purseAmount === 'number') {
-      league.purseAmount = Math.max(500000, Math.round(patch.purseAmount));
+    if (typeof patch.purseAmount === 'number' && Number.isFinite(patch.purseAmount)) {
+      league.purseAmount = Math.max(500000, Math.min(50000000000, Math.round(patch.purseAmount)));
+    }
+    if (typeof patch.currency === 'string' && patch.currency.trim()) {
+      league.currency = normalizeAuctionCurrency(patch.currency, normalizeAuctionCurrency(league.currency));
     }
     if (typeof patch.minSquadSize === 'number') {
       league.minSquadSize = Math.max(2, Math.min(20, Math.round(patch.minSquadSize)));
@@ -340,12 +346,14 @@ class OnlineLeagueStore {
       targetType: 'online_league',
       targetId: league.id,
       severity: 'info',
-      summary: `Updated online league ${league.code} (${league.maxFranchises} teams, ${league.status}, ${league.isRanked ? 'Ranked' : 'Casual'}).`,
+      summary: `Updated online league ${league.code} (${league.maxFranchises} teams, ${league.currency}, ${league.status}, ${league.isRanked ? 'Ranked' : 'Casual'}).`,
       metadata: {
         leagueCode: league.code,
         status: league.status,
         isRanked: league.isRanked,
         maxFranchises: league.maxFranchises,
+        purseAmount: league.purseAmount,
+        currency: league.currency,
       },
     });
 
@@ -366,6 +374,7 @@ class OnlineLeagueStore {
       seasonLabel?: string;
       isRanked?: boolean;
       purseAmount?: number;
+      currency?: string;
       minSquadSize?: number;
       maxSquadSize?: number;
       maxOverseas?: number;
@@ -409,8 +418,11 @@ class OnlineLeagueStore {
       registrationOpensAt: now,
       registrationClosesAt: null,
       seasonStartsAt: now,
-      purseAmount: Math.max(500000, Math.round(input.purseAmount ?? 5000000)),
-      currency: 'USD',
+      purseAmount: Math.max(
+        500000,
+        Math.min(50000000000, Math.round(input.purseAmount ?? (normalizeAuctionCurrency(input.currency) === 'INR' ? 1200000000 : 5000000))),
+      ),
+      currency: normalizeAuctionCurrency(input.currency, 'USD'),
       minSquadSize: minSquad,
       maxSquadSize: maxSquad,
       maxOverseas: Math.max(0, Math.min(maxSquad, Math.round(input.maxOverseas ?? 5))),

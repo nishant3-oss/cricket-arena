@@ -655,7 +655,8 @@ export interface AuctionEventRecord {
     | 'AUCTION_COMPLETED'
     | 'PARTICIPANT_JOINED'
     | 'PARTICIPANT_LEFT'
-    | 'PARTICIPANT_RECONNECTED';
+    | 'PARTICIPANT_RECONNECTED'
+    | 'ADMIN_ECONOMY_UPDATED';
   message: string;
   createdAt: string;
 }
@@ -807,6 +808,7 @@ export interface SavedSoloDraftConfig {
   playerPoolRule: 'all' | 'elite_rare' | 'balanced';
   aiDifficulty: AiDifficulty;
   speedPreset: AuctionSpeed;
+  customCurrency?: string;
   customStartingPurse?: number;
   customMaxSquad?: number;
   customMaxOverseas?: number;

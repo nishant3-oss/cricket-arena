@@ -210,6 +210,9 @@ export function useAuctionSocket(auctionId: string | undefined) {
       allowAiBackfill?: boolean;
       maxHumanPlayers?: number;
       visibility?: RoomVisibility;
+      currency?: string;
+      customStartingPurse?: number;
+      franchisePurseOverrides?: Record<string, number>;
     }) => sendOrRest({ type: 'update_lobby_settings', patch }, '/settings', 'PATCH', patch),
   };
 }

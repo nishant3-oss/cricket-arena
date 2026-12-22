@@ -21,9 +21,13 @@ import {
   type BannerNotice,
 } from '../components/ui/EditorialPrimitives.tsx';
 import {
+  formatAuctionMoney,
+  getCurrencyMeta,
+  getPursePresetsForCurrency,
   LEAGUE_AUCTION_PRESETS,
   PACING_PRESET_TEMPLATES,
   pacingPresetToLegacySpeed,
+  SUPPORTED_AUCTION_CURRENCIES,
 } from '../lib/auctionRules.ts';
 import type {
   AiDifficulty,
@@ -50,6 +54,10 @@ export function MultiplayerLobbyPage() {
   // Create room state
   const [title, setTitle] = useState('');
   const [leagueCode, setLeagueCode] = useState('IPL');
+  const [currency, setCurrency] = useState<string>(LEAGUE_AUCTION_PRESETS.IPL?.currency ?? 'INR');
+  const [customStartingPurse, setCustomStartingPurse] = useState<number>(
+    LEAGUE_AUCTION_PRESETS.IPL?.defaultPurse ?? 1200000000,
+  );
   const [auctionFormat, setAuctionFormat] = useState<AuctionFormat>('mini');
   const [competitionMode, setCompetitionMode] = useState<CompetitionMode>('online_ranked');
   const [visibility, setVisibility] = useState<RoomVisibility>('public');
@@ -139,6 +147,11 @@ export function MultiplayerLobbyPage() {
         body: {
           title: title.trim() || undefined,
           leagueCode,
+          customCurrency: currency,
+          customStartingPurse:
+            Number.isFinite(customStartingPurse) && customStartingPurse >= 500000
+              ? Math.round(customStartingPurse)
+              : undefined,
           auctionFormat,
           competitionMode,
           visibility,
@@ -288,7 +301,15 @@ export function MultiplayerLobbyPage() {
                     </label>
                     <select
                       value={leagueCode}
-                      onChange={(e) => setLeagueCode(e.target.value)}
+                      onChange={(e) => {
+                        const nextCode = e.target.value;
+                        setLeagueCode(nextCode);
+                        const preset = LEAGUE_AUCTION_PRESETS[nextCode];
+                        if (preset) {
+                          setCurrency(preset.currency);
+                          setCustomStartingPurse(preset.defaultPurse);
+                        }
+                      }}
                       className="w-full px-2.5 py-2 border border-[#CBD5E1] bg-white text-xs text-[#0B1B33]"
                     >
                       {Object.values(LEAGUE_AUCTION_PRESETS).map((lg) => (
@@ -311,6 +332,70 @@ export function MultiplayerLobbyPage() {
                       <option value="mega">Mega Auction</option>
                       <option value="custom">Balanced Custom</option>
                     </select>
+                  </div>
+                </div>
+
+                {/* Purse & Currency Controls */}
+                <div className="p-2.5 bg-[#F8F6F0] border border-[#E2DDD3] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#0B1B33]">
+                      Purse &amp; Currency
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[#1E40AF] tabular-nums">
+                      {formatAuctionMoney(customStartingPurse, currency)} / team
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-display-sans font-semibold text-[#475569] mb-1">
+                        Auction Currency
+                      </label>
+                      <select
+                        value={currency}
+                        onChange={(e) => {
+                          const nextCurr = e.target.value;
+                          setCurrency(nextCurr);
+                          setCustomStartingPurse(getCurrencyMeta(nextCurr).defaultPurse);
+                        }}
+                        className="w-full px-2.5 py-1.5 border border-[#CBD5E1] bg-white text-xs text-[#0B1B33]"
+                      >
+                        {SUPPORTED_AUCTION_CURRENCIES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-display-sans font-semibold text-[#475569] mb-1">
+                        Starting Purse per Team ({currency})
+                      </label>
+                      <input
+                        type="number"
+                        min={500000}
+                        max={50000000000}
+                        step={currency === 'INR' ? 10000000 : 250000}
+                        value={customStartingPurse}
+                        onChange={(e) => setCustomStartingPurse(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 border border-[#CBD5E1] bg-white text-xs font-mono text-[#0B1B33]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {getPursePresetsForCurrency(currency).map((preset) => (
+                      <button
+                        key={preset.amount}
+                        type="button"
+                        onClick={() => setCustomStartingPurse(preset.amount)}
+                        className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                          customStartingPurse === preset.amount
+                            ? 'bg-[#0B1B33] text-[#D4AF37] border-[#0B1B33]'
+                            : 'bg-white text-[#475569] border-[#CBD5E1] hover:border-[#0B1B33]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -390,7 +475,7 @@ export function MultiplayerLobbyPage() {
                       onChange={(e) => setMaxHumanPlayers(Number(e.target.value))}
                       className="w-full px-2.5 py-2 border border-[#CBD5E1] bg-white text-xs text-[#0B1B33]"
                     >
-                      {[2, 3, 4, 5, 6, 8].map((n) => (
+                      {[2, 3, 4, 5, 6, 8, 10, 12].map((n) => (
                         <option key={n} value={n}>
                           Up to {n} human owners
                         </option>

@@ -6,9 +6,12 @@ import {
   evaluateBidValidation,
   evaluateChallengeObjectives,
   formatAuctionMoney,
+  getDefaultBidIncrementTiers,
   getNextValidBidAmount,
   NEUTRAL_FRANCHISE_POOL,
+  normalizeAuctionCurrency,
   pacingPresetToLegacySpeed,
+  scaleBasePriceForCurrency,
   speedToPacingPreset,
 } from '../src/lib/auctionRules.ts';
 import type {
@@ -294,8 +297,13 @@ export class AuctionEngineManager {
   }
 
   private buildLots(players: PublicPlayerProfile[], currency: string): AuctionLotState[] {
+    const resolvedCurrency = normalizeAuctionCurrency(currency);
     return players.map((player, index) => {
-      const scaledBase = Math.max(100000, player.market.basePriceAmount);
+      const scaledBase = scaleBasePriceForCurrency(
+        player.market.basePriceAmount,
+        player.market.basePriceCurrency,
+        resolvedCurrency,
+      );
       return {
         id: crypto.randomUUID(),
         playerId: player.id,
@@ -314,7 +322,7 @@ export class AuctionEngineManager {
           ...player,
           market: {
             ...player.market,
-            basePriceCurrency: currency,
+            basePriceCurrency: resolvedCurrency,
           },
         },
       };
@@ -358,6 +366,7 @@ export class AuctionEngineManager {
         stageDurations?: Partial<AuctionPacingStageAllocations>;
       };
       customStartingPurse?: number;
+      customCurrency?: string;
       customMaxSquad?: number;
       customMaxOverseas?: number;
       customMinSquad?: number;
@@ -409,6 +418,7 @@ export class AuctionEngineManager {
         stageDurations: input.customPacing?.stageDurations ?? adminPacingCfg.stageDurations,
       },
       customPurse: input.customStartingPurse,
+      customCurrency: input.customCurrency,
       customMinSquad: input.customMinSquad,
       customMaxSquad: input.customMaxSquad,
       customMaxOverseas: input.customMaxOverseas,
@@ -773,6 +783,7 @@ export class AuctionEngineManager {
       };
       playerPoolRule?: string;
       customStartingPurse?: number;
+      customCurrency?: string;
       customMaxSquad?: number;
       customMaxOverseas?: number;
       customFranchiseCount?: number;
@@ -803,6 +814,7 @@ export class AuctionEngineManager {
         stageDurations: input.customPacing?.stageDurations ?? adminPacingCfg.stageDurations,
       },
       customPurse: input.customStartingPurse,
+      customCurrency: input.customCurrency,
       customMaxSquad: input.customMaxSquad,
       customMaxOverseas: input.customMaxOverseas,
       customFranchiseCount: input.customFranchiseCount,
@@ -1086,6 +1098,9 @@ export class AuctionEngineManager {
       allowAiBackfill?: boolean;
       maxHumanPlayers?: number;
       visibility?: RoomVisibility;
+      currency?: string;
+      customStartingPurse?: number;
+      franchisePurseOverrides?: Record<string, number>;
     },
   ): AuctionRoomState {
     const room = this.rooms.get(roomId);
@@ -1093,11 +1108,25 @@ export class AuctionEngineManager {
     if (room.hostUserId !== userId) throw new Error('HOST_ONLY');
     if (room.status !== 'lobby') throw new Error('RULES_LOCKED_AFTER_START');
 
+    const prevCurrency = room.rules.currency;
     const nextLeague = patch.leagueCode ?? room.rules.leagueCode;
     const nextFormat = patch.auctionFormat ?? room.rules.auctionFormat;
     const nextPacing = patch.pacingPreset ?? (patch.speedPreset ? speedToPacingPreset(patch.speedPreset) : room.pacingPreset);
     const nextSpeed = patch.speedPreset ?? pacingPresetToLegacySpeed(nextPacing);
     const adminPacingCfg = pacingStore.getConfig(nextPacing);
+    const leagueChanged = Boolean(patch.leagueCode && patch.leagueCode !== room.rules.leagueCode);
+    const requestedCurrency =
+      typeof patch.currency === 'string' && patch.currency.trim()
+        ? patch.currency.trim().toUpperCase()
+        : leagueChanged
+          ? undefined
+          : room.rules.currency;
+    const requestedPurse =
+      typeof patch.customStartingPurse === 'number' && Number.isFinite(patch.customStartingPurse)
+        ? patch.customStartingPurse
+        : leagueChanged || (requestedCurrency && requestedCurrency !== prevCurrency)
+          ? undefined
+          : room.rules.startingPurse;
 
     const nextRules = buildAuctionRules({
       id: room.rules.id,
@@ -1107,6 +1136,10 @@ export class AuctionEngineManager {
       auctionFormat: nextFormat,
       speedPreset: nextSpeed,
       pacingPreset: nextPacing,
+      customCurrency: requestedCurrency,
+      customPurse: requestedPurse,
+      customMaxSquad: room.rules.maxSquadSize,
+      customMaxOverseas: room.rules.maxOverseas,
       customPacing: {
         targetLotSeconds: patch.customPacing?.targetLotSeconds ?? adminPacingCfg.targetLotSeconds,
         bidResponseSeconds: patch.customPacing?.bidResponseSeconds ?? adminPacingCfg.bidResponseSeconds,
@@ -1137,14 +1170,119 @@ export class AuctionEngineManager {
       );
     }
 
-    // Update franchise starting purses before auction locks
-    for (const f of room.franchises) {
-      f.initialPurse = room.rules.startingPurse;
-      f.remainingPurse = room.rules.startingPurse;
+    // Re-scale queued lot base prices if currency changed before start
+    if (room.rules.currency !== prevCurrency) {
+      for (const lot of room.lots) {
+        if (lot.status === 'queued' || lot.status === 'active') {
+          lot.basePrice = scaleBasePriceForCurrency(
+            lot.basePrice,
+            prevCurrency,
+            room.rules.currency,
+          );
+          lot.player = {
+            ...lot.player,
+            market: {
+              ...lot.player.market,
+              basePriceCurrency: room.rules.currency,
+            },
+          };
+        }
+      }
+    }
+
+    // Update franchise starting purses before auction locks (supports per-franchise overrides)
+    const purseChanged =
+      patch.customStartingPurse !== undefined ||
+      leagueChanged ||
+      room.rules.currency !== prevCurrency;
+    if (purseChanged) {
+      for (const f of room.franchises) {
+        f.initialPurse = room.rules.startingPurse;
+        f.remainingPurse = room.rules.startingPurse;
+      }
+    }
+    if (patch.franchisePurseOverrides && typeof patch.franchisePurseOverrides === 'object') {
+      for (const f of room.franchises) {
+        const overrideVal = patch.franchisePurseOverrides[f.id];
+        if (typeof overrideVal === 'number' && Number.isFinite(overrideVal)) {
+          const clamped = Math.max(500000, Math.min(50000000000, Math.round(overrideVal)));
+          f.initialPurse = clamped;
+          f.remainingPurse = clamped;
+        }
+      }
     }
 
     this.notifyRoomUpdated(room.id);
     return this.toRoomState(room, userId);
+  }
+
+  adminUpdateRoomEconomy(
+    roomId: string,
+    patch: {
+      currency?: string;
+      startingPurse?: number;
+      franchisePurseOverrides?: Record<string, number>;
+    },
+  ): AuctionRoomState {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error('ROOM_NOT_FOUND');
+    if (room.status === 'completed' || room.status === 'cancelled') {
+      throw new Error('ROOM_ALREADY_FINISHED');
+    }
+
+    const prevCurrency = room.rules.currency;
+    if (typeof patch.currency === 'string' && patch.currency.trim()) {
+      if (room.status !== 'lobby') {
+        throw new Error('CURRENCY_LOCKED_AFTER_START');
+      }
+      const nextCurrency = normalizeAuctionCurrency(patch.currency, normalizeAuctionCurrency(prevCurrency));
+      if (nextCurrency !== prevCurrency) {
+        room.rules = {
+          ...room.rules,
+          currency: nextCurrency,
+          bidIncrementTiers: getDefaultBidIncrementTiers(nextCurrency),
+          minReservePerEmptySlot:
+            nextCurrency === 'INR' ? 3000000 : room.rules.minReservePerEmptySlot,
+        };
+        for (const lot of room.lots) {
+          if (lot.status === 'queued' || lot.status === 'active') {
+            lot.basePrice = scaleBasePriceForCurrency(lot.basePrice, prevCurrency, nextCurrency);
+            lot.player = {
+              ...lot.player,
+              market: { ...lot.player.market, basePriceCurrency: nextCurrency },
+            };
+          }
+        }
+      }
+    }
+
+    if (typeof patch.startingPurse === 'number' && Number.isFinite(patch.startingPurse)) {
+      const clamped = Math.max(500000, Math.min(50000000000, Math.round(patch.startingPurse)));
+      room.rules = { ...room.rules, startingPurse: clamped };
+      for (const f of room.franchises) {
+        f.initialPurse = clamped;
+        f.remainingPurse = Math.max(0, clamped - f.totalSpent);
+      }
+    }
+
+    if (patch.franchisePurseOverrides && typeof patch.franchisePurseOverrides === 'object') {
+      for (const f of room.franchises) {
+        const overrideVal = patch.franchisePurseOverrides[f.id];
+        if (typeof overrideVal === 'number' && Number.isFinite(overrideVal)) {
+          const clamped = Math.max(0, Math.min(50000000000, Math.round(overrideVal)));
+          f.remainingPurse = clamped;
+          f.initialPurse = Math.max(clamped + f.totalSpent, f.totalSpent);
+        }
+      }
+    }
+
+    this.addEvent(
+      room,
+      'ADMIN_ECONOMY_UPDATED',
+      `Administrator updated room economy (${room.rules.currency}).`,
+    );
+    this.notifyRoomUpdated(room.id);
+    return this.getRoomStateForAdmin(room.id)!;
   }
 
   leaveMultiplayerRoom(roomId: string, userId: string): void {

@@ -25,6 +25,11 @@ import {
   StatusText,
   type BannerNotice,
 } from '../../components/ui/EditorialPrimitives.tsx';
+import {
+  formatAuctionMoney,
+  getCurrencyMeta,
+  SUPPORTED_AUCTION_CURRENCIES,
+} from '../../lib/auctionRules.ts';
 import type {
   AdminDashboardSummary,
   AdminPermission,
@@ -1239,12 +1244,16 @@ export function AdminLeaguesPlaceholder() {
   const [loading, setLoading] = useState(true);
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [teamCountDrafts, setTeamCountDrafts] = useState<Record<string, number>>({});
+  const [currencyDrafts, setCurrencyDrafts] = useState<Record<string, string>>({});
+  const [purseDrafts, setPurseDrafts] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState<BannerNotice | null>(null);
 
   // Create custom league form
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
   const [newRegion, setNewRegion] = useState('International');
+  const [newCurrency, setNewCurrency] = useState<string>('INR');
+  const [newPurseAmount, setNewPurseAmount] = useState<number>(1200000000);
   const [newMinHumans, setNewMinHumans] = useState(2);
   const [newMaxFranchises, setNewMaxFranchises] = useState(10);
   const [newRanked, setNewRanked] = useState(true);
@@ -1261,6 +1270,12 @@ export function AdminLeaguesPlaceholder() {
       setLeagues(res.leagues);
       setTeamCountDrafts(
         Object.fromEntries(res.leagues.map((l) => [l.code, l.maxFranchises])),
+      );
+      setCurrencyDrafts(
+        Object.fromEntries(res.leagues.map((l) => [l.code, l.currency || 'USD'])),
+      );
+      setPurseDrafts(
+        Object.fromEntries(res.leagues.map((l) => [l.code, l.purseAmount])),
       );
     } catch (err) {
       setNotice({
@@ -1282,6 +1297,8 @@ export function AdminLeaguesPlaceholder() {
       status?: OnlineLeagueStatus;
       isRanked?: boolean;
       maxFranchises?: number;
+      currency?: string;
+      purseAmount?: number;
       unavailableReason?: string | null;
     },
   ) => {
@@ -1294,12 +1311,16 @@ export function AdminLeaguesPlaceholder() {
       );
       setLeagues((prev) => prev.map((l) => (l.code === code ? res.league : l)));
       setTeamCountDrafts((prev) => ({ ...prev, [code]: res.league.maxFranchises }));
+      setCurrencyDrafts((prev) => ({ ...prev, [code]: res.league.currency }));
+      setPurseDrafts((prev) => ({ ...prev, [code]: res.league.purseAmount }));
       setNotice({
         type: 'success',
         message:
           patch.maxFranchises !== undefined
             ? `Updated ${res.league.shortName} to ${res.league.maxFranchises} competing teams.`
-            : `Updated ${res.league.shortName} status to ${res.league.status.replace('_', ' ')}.`,
+            : patch.currency !== undefined || patch.purseAmount !== undefined
+              ? `Updated ${res.league.shortName} economy to ${formatAuctionMoney(res.league.purseAmount, res.league.currency)} (${res.league.currency}).`
+              : `Updated ${res.league.shortName} status to ${res.league.status.replace('_', ' ')}.`,
       });
     } catch (err) {
       setNotice({
@@ -1346,6 +1367,8 @@ export function AdminLeaguesPlaceholder() {
           code: newCode.trim().toUpperCase(),
           name: newName.trim(),
           countryOrRegion: newRegion.trim() || 'International',
+          currency: newCurrency,
+          purseAmount: Number.isFinite(newPurseAmount) && newPurseAmount >= 500000 ? Math.round(newPurseAmount) : undefined,
           minHumanOwners: newMinHumans,
           maxFranchises: newMaxFranchises,
           isRanked: newRanked,
@@ -1353,6 +1376,8 @@ export function AdminLeaguesPlaceholder() {
       });
       setLeagues((prev) => [...prev, res.league]);
       setTeamCountDrafts((prev) => ({ ...prev, [res.league.code]: res.league.maxFranchises }));
+      setCurrencyDrafts((prev) => ({ ...prev, [res.league.code]: res.league.currency }));
+      setPurseDrafts((prev) => ({ ...prev, [res.league.code]: res.league.purseAmount }));
       setNewCode('');
       setNewName('');
       setNotice({
@@ -1459,7 +1484,39 @@ export function AdminLeaguesPlaceholder() {
                   />
                 </label>
               </div>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="w-1/2 flex flex-col gap-0.5 text-[10px] text-slate-400">
+                  <span>Currency</span>
+                  <select
+                    value={newCurrency}
+                    onChange={(e) => {
+                      const nextCurr = e.target.value;
+                      setNewCurrency(nextCurr);
+                      setNewPurseAmount(getCurrencyMeta(nextCurr).defaultPurse);
+                    }}
+                    className="w-full bg-[#0B1B33] border border-[#293852] px-2 py-1.5 text-white text-xs"
+                  >
+                    {SUPPORTED_AUCTION_CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="w-1/2 flex flex-col gap-0.5 text-[10px] text-slate-400">
+                  <span>Purse ({formatAuctionMoney(newPurseAmount, newCurrency)})</span>
+                  <input
+                    type="number"
+                    min={500000}
+                    max={50000000000}
+                    step={newCurrency === 'INR' ? 10000000 : 250000}
+                    value={newPurseAmount}
+                    onChange={(e) => setNewPurseAmount(Number(e.target.value))}
+                    className="w-full bg-[#0B1B33] border border-[#293852] px-2 py-1.5 text-white font-mono text-xs"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center justify-between gap-2 sm:col-span-2">
                 <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1514,11 +1571,12 @@ export function AdminLeaguesPlaceholder() {
           <LoadingStateBlock dark label="Loading official online leagues..." />
         ) : (
           <EditorialCard dark className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[780px]">
+            <table className="w-full text-left text-xs min-w-[940px]">
               <thead>
                 <tr className="border-b border-[#1F3352] text-slate-400 font-display-sans uppercase">
                   <th className="p-3.5">Circuit</th>
                   <th className="p-3.5">Season / Format</th>
+                  <th className="p-3.5">Currency / Purse</th>
                   <th className="p-3.5">Teams / Owners</th>
                   <th className="p-3.5">Ranked</th>
                   <th className="p-3.5">Status Control</th>
@@ -1529,6 +1587,9 @@ export function AdminLeaguesPlaceholder() {
                 {leagues.map((lg) => {
                   const draftCount = teamCountDrafts[lg.code] ?? lg.maxFranchises;
                   const countDirty = draftCount !== lg.maxFranchises;
+                  const draftCurrency = currencyDrafts[lg.code] ?? lg.currency;
+                  const draftPurse = purseDrafts[lg.code] ?? lg.purseAmount;
+                  const purseDirty = draftPurse !== lg.purseAmount;
                   return (
                   <tr key={lg.code} className="hover:bg-[#0B1B33]/50">
                     <td className="p-3.5">
@@ -1539,6 +1600,67 @@ export function AdminLeaguesPlaceholder() {
                     </td>
                     <td className="p-3.5 text-slate-300">
                       {lg.seasonLabel} ({lg.cricketFormat})
+                    </td>
+                    <td className="p-3.5">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={draftCurrency}
+                            disabled={busyCode === lg.code}
+                            aria-label={`Currency for ${lg.shortName}`}
+                            onChange={(e) => {
+                              const nextCurr = e.target.value;
+                              setCurrencyDrafts((prev) => ({ ...prev, [lg.code]: nextCurr }));
+                              void handleUpdateLeague(lg.code, { currency: nextCurr });
+                            }}
+                            className="bg-[#0B1B33] border border-[#293852] px-1.5 py-1 text-white font-mono text-[11px]"
+                          >
+                            {SUPPORTED_AUCTION_CURRENCIES.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.code}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="font-mono text-[11px] font-bold text-[#D4AF37] whitespace-nowrap">
+                            {formatAuctionMoney(lg.purseAmount, lg.currency)}
+                          </span>
+                        </div>
+                        {isSuperAdmin && (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={500000}
+                              max={50000000000}
+                              step={draftCurrency === 'INR' ? 10000000 : 250000}
+                              value={draftPurse}
+                              aria-label={`Starting purse for ${lg.shortName}`}
+                              onChange={(e) =>
+                                setPurseDrafts((prev) => ({
+                                  ...prev,
+                                  [lg.code]: Math.round(Number(e.target.value)),
+                                }))
+                              }
+                              className="w-24 bg-[#0B1B33] border border-[#293852] focus:border-[#D4AF37] px-1.5 py-1 text-white font-mono text-[10px]"
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                busyCode === lg.code ||
+                                !purseDirty ||
+                                !Number.isFinite(draftPurse) ||
+                                draftPurse < 500000 ||
+                                draftPurse > 50000000000
+                              }
+                              onClick={() =>
+                                void handleUpdateLeague(lg.code, { purseAmount: draftPurse })
+                              }
+                              className="bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-35 text-[#0B1B33] font-display-sans font-bold px-2 py-1 text-[10px] cursor-pointer whitespace-nowrap"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3.5">
                       <div className="flex items-center gap-2">

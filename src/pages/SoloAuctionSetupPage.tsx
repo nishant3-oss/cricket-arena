@@ -14,10 +14,13 @@ import {
   buildAuctionRules,
   formatAuctionMoney,
   formatClockDuration,
+  getCurrencyMeta,
+  getPursePresetsForCurrency,
   LEAGUE_AUCTION_PRESETS,
   PACING_PRESET_TEMPLATES,
   pacingPresetToLegacySpeed,
   speedToPacingPreset,
+  SUPPORTED_AUCTION_CURRENCIES,
 } from '../lib/auctionRules.ts';
 import type {
   AiDifficulty,
@@ -55,7 +58,12 @@ export function SoloAuctionSetupPage() {
   const [pacingPreset, setPacingPreset] = useState<AuctionPacingPreset>('Extended');
   const [customTargetMinutes, setCustomTargetMinutes] = useState<number>(15);
   const [customResponseSeconds, setCustomResponseSeconds] = useState<number>(45);
-  const [customStartingPurse, setCustomStartingPurse] = useState<number>(4500000);
+  const [customCurrency, setCustomCurrency] = useState<string>(
+    LEAGUE_AUCTION_PRESETS.IND?.currency ?? 'INR',
+  );
+  const [customStartingPurse, setCustomStartingPurse] = useState<number>(
+    LEAGUE_AUCTION_PRESETS.IND?.defaultPurse ?? 1200000000,
+  );
   const [customMaxSquad, setCustomMaxSquad] = useState<number>(6);
   const [customMaxOverseas, setCustomMaxOverseas] = useState<number>(3);
 
@@ -79,6 +87,8 @@ export function SoloAuctionSetupPage() {
         setPlayerPoolRule(d.playerPoolRule);
         setAiDifficulty(d.aiDifficulty);
         setPacingPreset(speedToPacingPreset(d.speedPreset));
+        if (d.customCurrency) setCustomCurrency(d.customCurrency);
+        else if (LEAGUE_AUCTION_PRESETS[d.leagueCode]) setCustomCurrency(LEAGUE_AUCTION_PRESETS[d.leagueCode].currency);
         if (d.customStartingPurse) setCustomStartingPurse(d.customStartingPurse);
         if (d.customMaxSquad) setCustomMaxSquad(d.customMaxSquad);
         if (d.customMaxOverseas) setCustomMaxOverseas(d.customMaxOverseas);
@@ -107,7 +117,8 @@ export function SoloAuctionSetupPage() {
               bidResponseSeconds: customResponseSeconds,
             }
           : undefined,
-      customPurse: auctionFormat === 'custom' ? customStartingPurse : undefined,
+      customCurrency,
+      customPurse: customStartingPurse,
       customMaxSquad: auctionFormat === 'custom' ? customMaxSquad : undefined,
       customMaxOverseas: auctionFormat === 'custom' ? customMaxOverseas : undefined,
     });
@@ -119,6 +130,7 @@ export function SoloAuctionSetupPage() {
     pacingPreset,
     customTargetMinutes,
     customResponseSeconds,
+    customCurrency,
     customStartingPurse,
     customMaxSquad,
     customMaxOverseas,
@@ -140,7 +152,8 @@ export function SoloAuctionSetupPage() {
           playerPoolRule,
           aiDifficulty,
           speedPreset,
-          customStartingPurse: auctionFormat === 'custom' ? customStartingPurse : undefined,
+          customCurrency,
+          customStartingPurse,
           customMaxSquad: auctionFormat === 'custom' ? customMaxSquad : undefined,
           customMaxOverseas: auctionFormat === 'custom' ? customMaxOverseas : undefined,
         },
@@ -197,7 +210,8 @@ export function SoloAuctionSetupPage() {
                   bidResponseSeconds: customResponseSeconds,
                 }
               : undefined,
-          customStartingPurse: auctionFormat === 'custom' ? customStartingPurse : undefined,
+          customCurrency,
+          customStartingPurse,
           customMaxSquad: auctionFormat === 'custom' ? customMaxSquad : undefined,
           customMaxOverseas: auctionFormat === 'custom' ? customMaxOverseas : undefined,
           autoStart: true,
@@ -377,7 +391,10 @@ export function SoloAuctionSetupPage() {
                         onChange={(e) => {
                           setLeagueCode(e.target.value);
                           const preset = LEAGUE_AUCTION_PRESETS[e.target.value];
-                          if (preset) setCustomStartingPurse(preset.defaultPurse);
+                          if (preset) {
+                            setCustomCurrency(preset.currency);
+                            setCustomStartingPurse(preset.defaultPurse);
+                          }
                         }}
                         className="w-full px-3 py-2 border border-[#CBD5E1] bg-white text-sm text-[#0B1B33]"
                       >
@@ -431,22 +448,72 @@ export function SoloAuctionSetupPage() {
                     </div>
                   </div>
 
-                  {auctionFormat === 'custom' && (
-                    <div className="p-3 bg-[#F8F6F0] border border-[#E2DDD3] grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Currency & Starting Purse */}
+                  <div className="p-3 bg-[#F8F6F0] border border-[#E2DDD3] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-display-sans font-bold uppercase tracking-wider text-[#0B1B33]">
+                        Currency &amp; Starting Purse
+                      </p>
+                      <span className="font-mono text-xs font-bold text-[#1E40AF] tabular-nums">
+                        {formatAuctionMoney(customStartingPurse, customCurrency)} / team
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-display-sans font-semibold text-[#0B1B33] mb-1">
-                          Purse ({previewRules.currency})
+                          Auction Currency
+                        </label>
+                        <select
+                          value={customCurrency}
+                          onChange={(e) => {
+                            const nextCurr = e.target.value;
+                            setCustomCurrency(nextCurr);
+                            setCustomStartingPurse(getCurrencyMeta(nextCurr).defaultPurse);
+                          }}
+                          className="w-full px-2.5 py-1.5 border border-[#CBD5E1] bg-white text-xs text-[#0B1B33]"
+                        >
+                          {SUPPORTED_AUCTION_CURRENCIES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-display-sans font-semibold text-[#0B1B33] mb-1">
+                          Purse per Team ({customCurrency})
                         </label>
                         <input
                           type="number"
-                          min={1000000}
-                          max={20000000}
-                          step={250000}
+                          min={500000}
+                          max={50000000000}
+                          step={customCurrency === 'INR' ? 10000000 : 250000}
                           value={customStartingPurse}
                           onChange={(e) => setCustomStartingPurse(Number(e.target.value))}
                           className="w-full px-2.5 py-1.5 border border-[#CBD5E1] bg-white text-xs font-mono"
                         />
                       </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {getPursePresetsForCurrency(customCurrency).map((preset) => (
+                        <button
+                          key={preset.amount}
+                          type="button"
+                          onClick={() => setCustomStartingPurse(preset.amount)}
+                          className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                            customStartingPurse === preset.amount
+                              ? 'bg-[#0B1B33] text-[#D4AF37] border-[#0B1B33]'
+                              : 'bg-white text-[#475569] border-[#CBD5E1] hover:border-[#0B1B33]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {auctionFormat === 'custom' && (
+                    <div className="p-3 bg-[#F8F6F0] border border-[#E2DDD3] grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-display-sans font-semibold text-[#0B1B33] mb-1">
                           Max Squad

@@ -38,11 +38,14 @@ import {
   evaluateBidValidation,
   formatAuctionMoney,
   formatClockDuration,
+  getCurrencyMeta,
   getIncrementForBid,
   getNextValidBidAmount,
+  getPursePresetsForCurrency,
   LEAGUE_AUCTION_PRESETS,
   PACING_PRESET_TEMPLATES,
   pacingPresetToLegacySpeed,
+  SUPPORTED_AUCTION_CURRENCIES,
   TIMELINE_STAGE_LABELS,
 } from '../lib/auctionRules.ts';
 import type {
@@ -333,6 +336,9 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
   const [saveToast, setSaveToast] = useState<BannerNotice | null>(null);
   const [replaying, setReplaying] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => auctionSound.isEnabled());
+  const [lobbyPurseDraft, setLobbyPurseDraft] = useState<string>('');
+  const [showTeamPurseOverrides, setShowTeamPurseOverrides] = useState(false);
+  const [teamPurseDrafts, setTeamPurseDrafts] = useState<Record<string, string>>({});
 
   const prevEventIdRef = React.useRef<string | null>(null);
   const prevSettledCountRef = React.useRef<number | null>(null);
@@ -342,7 +348,18 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
     prevSettledCountRef.current = null;
     setLastConcludedLotId(null);
     setShowAllSquadsModal(false);
+    setShowTeamPurseOverrides(false);
   }, [auctionId]);
+
+  useEffect(() => {
+    if (!room || room.summary.status !== 'lobby') return;
+    setLobbyPurseDraft(String(room.rules.startingPurse));
+    const map: Record<string, string> = {};
+    for (const f of room.franchises) {
+      map[f.id] = String(f.initialPurse);
+    }
+    setTeamPurseDrafts(map);
+  }, [room?.summary.id, room?.summary.status, room?.rules.startingPurse, room?.rules.currency, room?.franchises]);
 
   useEffect(() => {
     if (actionError) {
@@ -558,7 +575,10 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
               </h2>
               <p className="text-xs text-slate-300 truncate">
                 Host: {room.summary.hostDisplayName} · {room.rules.leagueName} ({room.rules.auctionFormat.toUpperCase()}) ·{' '}
-                Purse {formatAuctionMoney(room.rules.startingPurse, room.rules.currency)}
+                Currency <strong className="text-white">{room.rules.currency}</strong> · Starting Purse{' '}
+                <strong className="text-[#D4AF37]">
+                  {formatAuctionMoney(room.rules.startingPurse, room.rules.currency)}
+                </strong>
               </p>
             </div>
 
@@ -624,17 +644,22 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                         </div>
                         <span className="font-mono text-[10px] text-[#475569] shrink-0">{f.city}</span>
                       </div>
-                      <p className="mt-1 text-[11px] font-display-sans">
-                        {isMine ? (
-                          <span className="text-[#1E40AF] font-bold">Your Selected Club</span>
-                        ) : takenByOther ? (
-                          <span className="text-[#0B1B33] font-semibold">Claimed by {f.ownerDisplayName}</span>
-                        ) : (
-                          <span className="text-[#475569]">
-                            Open ({room.summary.allowAiBackfill ? 'AI Backfill' : 'Human slot'})
-                          </span>
-                        )}
-                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-display-sans">
+                        <p className="truncate">
+                          {isMine ? (
+                            <span className="text-[#1E40AF] font-bold">Your Selected Club</span>
+                          ) : takenByOther ? (
+                            <span className="text-[#0B1B33] font-semibold">Claimed by {f.ownerDisplayName}</span>
+                          ) : (
+                            <span className="text-[#475569]">
+                              Open ({room.summary.allowAiBackfill ? 'AI Backfill' : 'Human slot'})
+                            </span>
+                          )}
+                        </p>
+                        <span className="font-mono text-[10px] font-bold text-[#0B1B33] shrink-0 tabular-nums">
+                          {formatAuctionMoney(f.initialPurse, room.rules.currency)}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -799,6 +824,141 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
                         <option value="private">Private</option>
                         <option value="public">Public</option>
                       </select>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#E2DDD3] space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-display-sans font-bold uppercase tracking-wider text-[#0B1B33]">
+                        Purse &amp; Currency
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#1E40AF] tabular-nums">
+                        {formatAuctionMoney(room.rules.startingPurse, room.rules.currency)} · {room.rules.currency}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                          Auction Currency
+                        </label>
+                        <select
+                          value={room.rules.currency}
+                          onChange={(e) => {
+                            const nextCurr = e.target.value;
+                            void updateLobbySettings({
+                              currency: nextCurr,
+                              customStartingPurse: getCurrencyMeta(nextCurr).defaultPurse,
+                            });
+                          }}
+                          className="w-full px-2.5 py-2 border border-[#CBD5E1] bg-white text-[#0B1B33]"
+                        >
+                          {SUPPORTED_AUCTION_CURRENCIES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                          Starting Purse ({room.rules.currency})
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={500000}
+                            max={50000000000}
+                            step={room.rules.currency === 'INR' ? 10000000 : 250000}
+                            value={lobbyPurseDraft}
+                            onChange={(e) => setLobbyPurseDraft(e.target.value)}
+                            className="w-full px-2 py-2 border border-[#CBD5E1] bg-white font-mono text-[#0B1B33]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const parsed = Number(lobbyPurseDraft);
+                              if (Number.isFinite(parsed) && parsed >= 500000) {
+                                void updateLobbySettings({ customStartingPurse: Math.round(parsed) });
+                              }
+                            }}
+                            className="bg-[#0B1B33] hover:bg-[#1E40AF] text-[#D4AF37] font-display-sans font-bold text-[11px] px-2.5 py-2 whitespace-nowrap cursor-pointer"
+                          >
+                            Apply
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {getPursePresetsForCurrency(room.rules.currency).map((preset) => (
+                        <button
+                          key={preset.amount}
+                          type="button"
+                          onClick={() => {
+                            setLobbyPurseDraft(String(preset.amount));
+                            void updateLobbySettings({ customStartingPurse: preset.amount });
+                          }}
+                          className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                            room.rules.startingPurse === preset.amount
+                              ? 'bg-[#0B1B33] text-[#D4AF37] border-[#0B1B33]'
+                              : 'bg-white text-[#475569] border-[#CBD5E1] hover:border-[#0B1B33]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowTeamPurseOverrides((v) => !v)}
+                        className="text-[11px] font-display-sans font-semibold text-[#1E40AF] hover:underline cursor-pointer"
+                      >
+                        {showTeamPurseOverrides
+                          ? 'Hide Per-Team Purse Overrides'
+                          : 'Customize Individual Team Purses'}
+                      </button>
+
+                      {showTeamPurseOverrides && (
+                        <div className="mt-2 p-2.5 bg-[#F8F6F0] border border-[#E2DDD3] space-y-2 max-h-48 overflow-y-auto hud-scroll">
+                          {room.franchises.map((f) => (
+                            <div key={f.id} className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-semibold text-[#0B1B33] truncate">{f.franchiseName}</span>
+                              <input
+                                type="number"
+                                min={500000}
+                                max={50000000000}
+                                step={room.rules.currency === 'INR' ? 10000000 : 250000}
+                                value={teamPurseDrafts[f.id] ?? String(f.initialPurse)}
+                                onChange={(e) =>
+                                  setTeamPurseDrafts((prev) => ({ ...prev, [f.id]: e.target.value }))
+                                }
+                                className="w-28 px-2 py-1 border border-[#CBD5E1] bg-white font-mono text-[11px] text-[#0B1B33]"
+                              />
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const overrides: Record<string, number> = {};
+                              for (const f of room.franchises) {
+                                const parsed = Number(teamPurseDrafts[f.id]);
+                                if (Number.isFinite(parsed) && parsed >= 500000) {
+                                  overrides[f.id] = Math.round(parsed);
+                                }
+                              }
+                              if (Object.keys(overrides).length > 0) {
+                                void updateLobbySettings({ franchisePurseOverrides: overrides });
+                              }
+                            }}
+                            className="w-full bg-[#D4AF37] hover:bg-[#B89122] text-[#0B1B33] font-display-sans font-bold text-[11px] py-1.5 cursor-pointer"
+                          >
+                            Apply Per-Team Purses
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
 

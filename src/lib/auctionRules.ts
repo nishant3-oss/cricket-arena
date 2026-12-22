@@ -48,6 +48,86 @@ export const DEFAULT_BID_INCREMENT_TIERS: BidIncrementTier[] = [
   { upToAmount: null, increment: 250000 },
 ];
 
+export const INR_BID_INCREMENT_TIERS: BidIncrementTier[] = [
+  { upToAmount: 10000000, increment: 1000000 },
+  { upToAmount: 20000000, increment: 2000000 },
+  { upToAmount: 50000000, increment: 2500000 },
+  { upToAmount: null, increment: 5000000 },
+];
+
+export const SUPPORTED_AUCTION_CURRENCIES = [
+  { code: 'INR', symbol: '₹', label: 'INR (₹ · Crores/Lakhs)', defaultPurse: 1200000000, minReserve: 3000000 },
+  { code: 'USD', symbol: '$', label: 'USD ($ · US Dollar)', defaultPurse: 12000000, minReserve: 200000 },
+  { code: 'AUD', symbol: 'A$', label: 'AUD (A$ · Australian Dollar)', defaultPurse: 4500000, minReserve: 150000 },
+  { code: 'GBP', symbol: '£', label: 'GBP (£ · British Pound)', defaultPurse: 4200000, minReserve: 150000 },
+  { code: 'EUR', symbol: '€', label: 'EUR (€ · Euro)', defaultPurse: 6000000, minReserve: 150000 },
+  { code: 'AED', symbol: 'AED ', label: 'AED (UAE Dirham)', defaultPurse: 7500000, minReserve: 175000 },
+  { code: 'ZAR', symbol: 'R', label: 'ZAR (R · South African Rand)', defaultPurse: 5200000, minReserve: 150000 },
+  { code: 'PKR', symbol: 'Rs ', label: 'PKR (Rs · Pakistani Rupee)', defaultPurse: 4500000, minReserve: 150000 },
+] as const;
+
+export type SupportedCurrencyCode = (typeof SUPPORTED_AUCTION_CURRENCIES)[number]['code'];
+
+export function isSupportedAuctionCurrency(code: unknown): code is SupportedCurrencyCode {
+  return (
+    typeof code === 'string' &&
+    SUPPORTED_AUCTION_CURRENCIES.some((c) => c.code === code.trim().toUpperCase())
+  );
+}
+
+export function normalizeAuctionCurrency(code?: string | null, fallback: SupportedCurrencyCode = 'USD'): SupportedCurrencyCode {
+  if (!code) return fallback;
+  const upper = code.trim().toUpperCase();
+  return isSupportedAuctionCurrency(upper) ? upper : fallback;
+}
+
+export function getCurrencyMeta(currency?: string | null) {
+  const code = normalizeAuctionCurrency(currency);
+  return SUPPORTED_AUCTION_CURRENCIES.find((c) => c.code === code) ?? SUPPORTED_AUCTION_CURRENCIES[1];
+}
+
+export function getDefaultBidIncrementTiers(currency?: string | null): BidIncrementTier[] {
+  return normalizeAuctionCurrency(currency) === 'INR'
+    ? INR_BID_INCREMENT_TIERS
+    : DEFAULT_BID_INCREMENT_TIERS;
+}
+
+export function scaleBasePriceForCurrency(
+  rawBaseAmount: number,
+  sourceCurrency: string | undefined,
+  targetCurrency: string,
+): number {
+  const target = normalizeAuctionCurrency(targetCurrency);
+  const source = (sourceCurrency || 'USD').trim().toUpperCase();
+  if (target === 'INR' && source !== 'INR') {
+    return Math.max(2000000, Math.round(rawBaseAmount * 10));
+  }
+  if (target !== 'INR' && source === 'INR') {
+    return Math.max(100000, Math.round(rawBaseAmount / 10));
+  }
+  return Math.max(target === 'INR' ? 2000000 : 100000, Math.round(rawBaseAmount));
+}
+
+export function getPursePresetsForCurrency(currency?: string | null): Array<{ label: string; amount: number }> {
+  if (normalizeAuctionCurrency(currency) === 'INR') {
+    return [
+      { label: '₹50 Cr', amount: 500000000 },
+      { label: '₹80 Cr', amount: 800000000 },
+      { label: '₹100 Cr', amount: 1000000000 },
+      { label: '₹120 Cr', amount: 1200000000 },
+      { label: '₹150 Cr', amount: 1500000000 },
+    ];
+  }
+  const sym = getCurrencyMeta(currency).symbol;
+  return [
+    { label: `${sym}4M`, amount: 4000000 },
+    { label: `${sym}6M`, amount: 6000000 },
+    { label: `${sym}10M`, amount: 10000000 },
+    { label: `${sym}12M`, amount: 12000000 },
+    { label: `${sym}15M`, amount: 15000000 },
+  ];
+}
+
 export interface PacingPresetTemplate {
   preset: AuctionPacingPreset;
   legacySpeed: AuctionSpeed;
@@ -225,9 +305,9 @@ export const LEAGUE_AUCTION_PRESETS: Record<string, LeaguePresetTemplate> = {
   IPL: {
     leagueCode: 'IPL',
     leagueName: 'Indian Premier League',
-    currency: 'USD',
-    defaultPurse: 12000000,
-    minReservePerSlot: 200000,
+    currency: 'INR',
+    defaultPurse: 1200000000,
+    minReservePerSlot: 3000000,
     defaultOverseasCap: 8,
     defaultFranchiseCount: 10,
   },
@@ -394,6 +474,7 @@ export function buildAuctionRules(params: {
     stageDurations?: Partial<AuctionPacingStageAllocations>;
   };
   customPurse?: number;
+  customCurrency?: string;
   customMinSquad?: number;
   customMaxSquad?: number;
   customMaxOverseas?: number;
@@ -460,9 +541,27 @@ export function buildAuctionRules(params: {
         ? { minSquad: 2, maxSquad: 5, purseFactor: 0.85, franchises: Math.min(20, Math.max(4, preset.defaultFranchiseCount >= 10 ? preset.defaultFranchiseCount : 4)) }
         : { minSquad: 2, maxSquad: 6, purseFactor: 1.0, franchises: preset.defaultFranchiseCount };
 
+  const resolvedCurrency = params.customCurrency
+    ? normalizeAuctionCurrency(params.customCurrency, normalizeAuctionCurrency(preset.currency))
+    : normalizeAuctionCurrency(preset.currency);
+  const currencyMeta = getCurrencyMeta(resolvedCurrency);
+  const basePurseForCurrency =
+    resolvedCurrency === preset.currency
+      ? preset.defaultPurse
+      : resolvedCurrency === 'INR'
+        ? Math.max(currencyMeta.defaultPurse, Math.round(preset.defaultPurse * 100))
+        : preset.currency === 'INR'
+          ? Math.max(currencyMeta.defaultPurse, Math.round(preset.defaultPurse / 100))
+          : preset.defaultPurse;
+  const minReserveForCurrency =
+    resolvedCurrency === preset.currency ? preset.minReservePerSlot : currencyMeta.minReserve;
+
   const startingPurse = Math.max(
     500000,
-    Math.round(params.customPurse ?? preset.defaultPurse * formatDefaults.purseFactor),
+    Math.min(
+      50000000000,
+      Math.round(params.customPurse ?? basePurseForCurrency * formatDefaults.purseFactor),
+    ),
   );
   const minSquadSize = Math.max(1, Math.min(18, params.customMinSquad ?? formatDefaults.minSquad));
   const maxSquadSize = Math.max(minSquadSize, Math.min(25, params.customMaxSquad ?? formatDefaults.maxSquad));
@@ -474,9 +573,9 @@ export function buildAuctionRules(params: {
     leagueCode: preset.leagueCode,
     leagueName: preset.leagueName,
     seasonLabel: params.seasonLabel || 'Season I',
-    currency: preset.currency,
+    currency: resolvedCurrency,
     startingPurse,
-    minReservePerEmptySlot: preset.minReservePerSlot,
+    minReservePerEmptySlot: minReserveForCurrency,
     minSquadSize,
     maxSquadSize,
     maxOverseas: Math.max(1, Math.min(maxSquadSize, params.customMaxOverseas ?? preset.defaultOverseasCap)),
@@ -486,7 +585,7 @@ export function buildAuctionRules(params: {
     allowUnsoldReentry: params.allowUnsoldReentry ?? true,
     allowAcceleratedRound: params.allowAcceleratedRound ?? true,
     minRoleRequirements: params.minRoleRequirements ?? {},
-    bidIncrementTiers: DEFAULT_BID_INCREMENT_TIERS,
+    bidIncrementTiers: getDefaultBidIncrementTiers(resolvedCurrency),
     pacingPreset: resolvedPacingPreset,
     pacingConfig: {
       targetLotSeconds,
@@ -606,14 +705,27 @@ export function evaluateBidValidation(params: {
 }
 
 export function formatAuctionMoney(amount: number, currency = 'USD'): string {
-  const symbol = currency === 'INR' ? '₹' : currency === 'GBP' ? '£' : currency === 'AUD' ? 'A$' : '$';
+  const code = (currency || 'USD').trim().toUpperCase();
+  const meta = getCurrencyMeta(code);
+  const symbol = meta.symbol;
+  if (code === 'INR') {
+    if (amount >= 10000000) {
+      const cr = amount / 10000000;
+      return `${symbol}${cr.toFixed(2).replace(/\.00$/, '')} Cr`;
+    }
+    if (amount >= 100000) {
+      const lk = amount / 100000;
+      return `${symbol}${amount % 100000 === 0 ? lk.toFixed(0) : lk.toFixed(1)} L`;
+    }
+    return `${symbol}${Math.round(amount).toLocaleString('en-IN')}`;
+  }
   if (amount >= 1000000) {
     return `${symbol}${(amount / 1000000).toFixed(2)}M`;
   }
   if (amount >= 1000) {
     return `${symbol}${Math.round(amount / 1000)}K`;
   }
-  return `${symbol}${amount.toLocaleString()}`;
+  return `${symbol}${Math.round(amount).toLocaleString()}`;
 }
 
 export function evaluateChallengeObjectives(
