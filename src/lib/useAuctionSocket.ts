@@ -186,6 +186,18 @@ export function useAuctionSocket(auctionId: string | undefined) {
     setReady: (ready: boolean) => sendOrRest({ type: 'set_ready', ready }, '/ready', 'POST', { ready }),
     selectFranchise: (franchiseId: string) =>
       sendOrRest({ type: 'select_franchise', franchiseId }, '/franchise', 'POST', { franchiseId }),
+    renameFranchise: (
+      franchiseId: string,
+      patch: { franchiseName?: string; city?: string; accentHex?: string },
+    ) =>
+      sendOrRest(
+        { type: 'rename_franchise', franchiseId, ...patch },
+        `/franchises/${franchiseId}`,
+        'PATCH',
+        patch,
+      ),
+    addFranchise: (input: { franchiseName: string; city?: string; accentHex?: string }) =>
+      sendOrRest({ type: 'add_franchise', ...input }, '/franchises', 'POST', input),
     toggleShortlist: (playerId: string) =>
       sendOrRest({ type: 'toggle_shortlist', playerId }, '/shortlist', 'POST', { playerId }),
     setAutoBid: (lotId: string, maxAmount: number | null) =>

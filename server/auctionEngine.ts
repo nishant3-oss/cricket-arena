@@ -1060,6 +1060,250 @@ export class AuctionEngineManager {
     return this.toRoomState(room, userId);
   }
 
+  private normalizeFranchiseName(raw: unknown): string {
+    if (typeof raw !== 'string') throw new Error('INVALID_FRANCHISE_NAME');
+    const cleaned = raw.trim().replace(/\s+/g, ' ');
+    if (cleaned.length < 2 || cleaned.length > 40) {
+      throw new Error('INVALID_FRANCHISE_NAME');
+    }
+    return cleaned;
+  }
+
+  private normalizeFranchiseCity(raw: unknown, fallback = 'Home City'): string {
+    if (typeof raw !== 'string') return fallback;
+    const cleaned = raw.trim().replace(/\s+/g, ' ');
+    if (!cleaned) return fallback;
+    return cleaned.slice(0, 28);
+  }
+
+  private normalizeAccentHex(raw: unknown, fallback: string): string {
+    if (typeof raw !== 'string') return fallback;
+    const trimmed = raw.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : fallback;
+  }
+
+  private deriveFranchiseCode(name: string, index: number): string {
+    const words = name.toUpperCase().replace(/[^A-Z0-9\s]/g, '').split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      return (words.slice(0, 3).map((w) => w[0]).join('') || `T${index + 1}`).slice(0, 4);
+    }
+    if (words.length === 1 && words[0].length >= 2) {
+      return words[0].slice(0, 3);
+    }
+    return `T${index + 1}`;
+  }
+
+  private applyFranchiseRename(
+    room: InternalAuctionRoom,
+    franchise: AuctionFranchiseState,
+    patch: { franchiseName?: string; city?: string; accentHex?: string },
+  ): void {
+    if (patch.franchiseName !== undefined) {
+      const nextName = this.normalizeFranchiseName(patch.franchiseName);
+      const duplicate = room.franchises.some(
+        (f) => f.id !== franchise.id && f.franchiseName.toLowerCase() === nextName.toLowerCase(),
+      );
+      if (duplicate) throw new Error('FRANCHISE_NAME_TAKEN');
+      const idx = room.franchises.indexOf(franchise);
+      franchise.franchiseName = nextName;
+      franchise.franchiseCode = this.deriveFranchiseCode(nextName, idx >= 0 ? idx : 0);
+
+      const aiProfile = room.aiProfilesByFranchise.get(franchise.id);
+      if (aiProfile) {
+        aiProfile.franchiseName = nextName;
+      }
+
+      // Keep active/past lot & bid references synchronized on rename
+      for (const bid of room.bids) {
+        if (bid.franchiseId === franchise.id) {
+          bid.franchiseName = nextName;
+        }
+      }
+      for (const lot of room.lots) {
+        if (lot.highestFranchiseId === franchise.id) {
+          lot.highestBidderName = nextName;
+        }
+      }
+    }
+
+    if (patch.city !== undefined) {
+      franchise.city = this.normalizeFranchiseCity(patch.city, franchise.city);
+    }
+
+    if (patch.accentHex !== undefined) {
+      franchise.accentHex = this.normalizeAccentHex(patch.accentHex, franchise.accentHex);
+    }
+  }
+
+  private appendFranchiseToRoom(
+    room: InternalAuctionRoom,
+    input: {
+      franchiseName: string;
+      city?: string;
+      accentHex?: string;
+      startingPurse?: number;
+    },
+  ): AuctionFranchiseState {
+    if (room.franchises.length >= 20) {
+      throw new Error('MAX_FRANCHISES_REACHED');
+    }
+    const nextName = this.normalizeFranchiseName(input.franchiseName);
+    const duplicate = room.franchises.some(
+      (f) => f.franchiseName.toLowerCase() === nextName.toLowerCase(),
+    );
+    if (duplicate) throw new Error('FRANCHISE_NAME_TAKEN');
+
+    const seatIndex = room.franchises.length;
+    const tpl = NEUTRAL_FRANCHISE_POOL[seatIndex % NEUTRAL_FRANCHISE_POOL.length];
+    const franchiseId = crypto.randomUUID();
+    const profile = aiPersonalityService.createFranchiseProfile({
+      franchiseId,
+      franchiseName: nextName,
+      seatIndex,
+      difficulty: room.aiDifficulty,
+    });
+    room.aiProfilesByFranchise.set(franchiseId, profile);
+
+    const purse =
+      typeof input.startingPurse === 'number' && Number.isFinite(input.startingPurse)
+        ? Math.max(500000, Math.min(50000000000, Math.round(input.startingPurse)))
+        : room.rules.startingPurse;
+
+    const newFranchise: AuctionFranchiseState = {
+      id: franchiseId,
+      franchiseCode: this.deriveFranchiseCode(nextName, seatIndex),
+      franchiseName: nextName,
+      city: this.normalizeFranchiseCity(input.city, tpl.city),
+      accentHex: this.normalizeAccentHex(input.accentHex, tpl.accentHex),
+      controllerType: 'ai',
+      ownerUserId: null,
+      ownerDisplayName: `AI · ${profile.personaName}`,
+      aiPersonaId: profile.personaId,
+      aiPersonaName: profile.personaName,
+      aiArchetypeLabel: profile.archetype,
+      initialPurse: purse,
+      remainingPurse: purse,
+      totalSpent: 0,
+      squadCount: 0,
+      overseasCount: 0,
+      roleCounts: emptyRoleCounts(),
+      acquiredPlayerIds: [],
+      recentPurchases: [],
+    };
+
+    const prevCount = room.franchises.length;
+    room.franchises.push(newFranchise);
+    room.rules = { ...room.rules, franchiseCount: room.franchises.length };
+    if (room.mode === 'multiplayer' && room.maxHumanPlayers === prevCount) {
+      room.maxHumanPlayers = Math.min(20, room.franchises.length);
+    }
+    return newFranchise;
+  }
+
+  renameLobbyFranchise(
+    roomId: string,
+    userId: string,
+    franchiseId: string,
+    patch: { franchiseName?: string; city?: string; accentHex?: string },
+  ): AuctionRoomState {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error('ROOM_NOT_FOUND');
+    if (room.status !== 'lobby') throw new Error('RULES_LOCKED_AFTER_START');
+
+    const participant = room.participants.find((p) => p.userId === userId && p.state !== 'left');
+    if (!participant) throw new Error('NOT_A_PARTICIPANT');
+
+    const franchise = room.franchises.find((f) => f.id === franchiseId);
+    if (!franchise) throw new Error('FRANCHISE_NOT_FOUND');
+
+    const isHost = room.hostUserId === userId;
+    const isSeatOwner = franchise.ownerUserId === userId;
+    if (!isHost && !isSeatOwner) {
+      throw new Error('FRANCHISE_RENAME_FORBIDDEN');
+    }
+
+    const prevName = franchise.franchiseName;
+    this.applyFranchiseRename(room, franchise, patch);
+    if (prevName !== franchise.franchiseName) {
+      this.addEvent(
+        room,
+        'FRANCHISE_UPDATED',
+        `${participant.displayName} renamed ${prevName} to ${franchise.franchiseName}.`,
+      );
+    }
+    this.notifyRoomUpdated(room.id);
+    return this.toRoomState(room, userId);
+  }
+
+  addLobbyFranchise(
+    roomId: string,
+    userId: string,
+    input: { franchiseName: string; city?: string; accentHex?: string },
+  ): AuctionRoomState {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error('ROOM_NOT_FOUND');
+    if (room.status !== 'lobby') throw new Error('RULES_LOCKED_AFTER_START');
+
+    const participant = room.participants.find((p) => p.userId === userId && p.state !== 'left');
+    if (!participant) throw new Error('NOT_A_PARTICIPANT');
+
+    const created = this.appendFranchiseToRoom(room, input);
+    this.addEvent(
+      room,
+      'FRANCHISE_UPDATED',
+      `${participant.displayName} added team ${created.franchiseName} (${created.city}).`,
+    );
+    this.notifyRoomUpdated(room.id);
+    return this.toRoomState(room, userId);
+  }
+
+  adminRenameFranchise(
+    roomId: string,
+    franchiseId: string,
+    patch: { franchiseName?: string; city?: string; accentHex?: string },
+  ): AuctionRoomState {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error('ROOM_NOT_FOUND');
+    if (room.status === 'completed' || room.status === 'cancelled') {
+      throw new Error('ROOM_ALREADY_FINISHED');
+    }
+
+    const franchise = room.franchises.find((f) => f.id === franchiseId);
+    if (!franchise) throw new Error('FRANCHISE_NOT_FOUND');
+
+    const prevName = franchise.franchiseName;
+    this.applyFranchiseRename(room, franchise, patch);
+    this.addEvent(
+      room,
+      'FRANCHISE_UPDATED',
+      prevName !== franchise.franchiseName
+        ? `Administrator renamed ${prevName} to ${franchise.franchiseName}.`
+        : `Administrator updated team details for ${franchise.franchiseName}.`,
+    );
+    this.notifyRoomUpdated(room.id);
+    return this.getRoomStateForAdmin(room.id)!;
+  }
+
+  adminAddFranchise(
+    roomId: string,
+    input: { franchiseName: string; city?: string; accentHex?: string; startingPurse?: number },
+  ): AuctionRoomState {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error('ROOM_NOT_FOUND');
+    if (room.status === 'completed' || room.status === 'cancelled') {
+      throw new Error('ROOM_ALREADY_FINISHED');
+    }
+
+    const created = this.appendFranchiseToRoom(room, input);
+    this.addEvent(
+      room,
+      'FRANCHISE_UPDATED',
+      `Administrator added team ${created.franchiseName} (${created.city}).`,
+    );
+    this.notifyRoomUpdated(room.id);
+    return this.getRoomStateForAdmin(room.id)!;
+  }
+
   setParticipantReady(roomId: string, userId: string, ready: boolean): AuctionRoomState {
     const room = this.rooms.get(roomId);
     if (!room) throw new Error('ROOM_NOT_FOUND');

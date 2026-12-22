@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Gavel, Pause, Play, RefreshCw, Square, X } from 'lucide-react';
+import { Eye, Gavel, Pause, Play, Plus, RefreshCw, Square, X } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { apiRequest, ApiError } from '../../lib/api.ts';
@@ -30,6 +30,10 @@ export function AdminAuctionsPage() {
   const [economyCurrency, setEconomyCurrency] = useState<string>('INR');
   const [economyPurseDraft, setEconomyPurseDraft] = useState<string>('');
   const [franchisePurseDrafts, setFranchisePurseDrafts] = useState<Record<string, string>>({});
+  const [teamNameDrafts, setTeamNameDrafts] = useState<Record<string, string>>({});
+  const [teamCityDrafts, setTeamCityDrafts] = useState<Record<string, string>>({});
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamCity, setNewTeamCity] = useState('');
 
   const loadAuctions = useCallback(async () => {
     setLoading(true);
@@ -53,11 +57,17 @@ export function AdminAuctionsPage() {
   const syncEconomyDrafts = (room: AuctionRoomState) => {
     setEconomyCurrency(room.rules.currency);
     setEconomyPurseDraft(String(room.rules.startingPurse));
-    const map: Record<string, string> = {};
+    const purseMap: Record<string, string> = {};
+    const nameMap: Record<string, string> = {};
+    const cityMap: Record<string, string> = {};
     for (const f of room.franchises) {
-      map[f.id] = String(f.remainingPurse);
+      purseMap[f.id] = String(f.remainingPurse);
+      nameMap[f.id] = f.franchiseName;
+      cityMap[f.id] = f.city;
     }
-    setFranchisePurseDrafts(map);
+    setFranchisePurseDrafts(purseMap);
+    setTeamNameDrafts(nameMap);
+    setTeamCityDrafts(cityMap);
   };
 
   const handleInspect = async (id: string) => {
@@ -97,6 +107,78 @@ export function AdminAuctionsPage() {
       setNotice({
         type: 'error',
         message: err instanceof ApiError ? err.message : 'Unable to update room economy.',
+      });
+    } finally {
+      setSavingEconomy(false);
+    }
+  };
+
+  const handleAddTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectRoom) return;
+    const trimmed = newTeamName.trim();
+    if (trimmed.length < 2) return;
+    setSavingEconomy(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ room: AuctionRoomState }>(
+        `/api/admin/auctions/${inspectRoom.summary.id}/franchises`,
+        {
+          method: 'POST',
+          body: {
+            franchiseName: trimmed,
+            city: newTeamCity.trim() || undefined,
+          },
+        },
+      );
+      setInspectRoom(res.room);
+      syncEconomyDrafts(res.room);
+      setNewTeamName('');
+      setNewTeamCity('');
+      await loadAuctions();
+      setNotice({
+        type: 'success',
+        message: `Added team "${trimmed}" to room ${res.room.summary.roomCode}.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to add team.',
+      });
+    } finally {
+      setSavingEconomy(false);
+    }
+  };
+
+  const handleRenameTeam = async (franchiseId: string) => {
+    if (!inspectRoom) return;
+    const nextName = (teamNameDrafts[franchiseId] ?? '').trim();
+    const nextCity = (teamCityDrafts[franchiseId] ?? '').trim();
+    if (nextName.length < 2) return;
+    setSavingEconomy(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ room: AuctionRoomState }>(
+        `/api/admin/auctions/${inspectRoom.summary.id}/franchises/${franchiseId}`,
+        {
+          method: 'PATCH',
+          body: {
+            franchiseName: nextName,
+            city: nextCity || undefined,
+          },
+        },
+      );
+      setInspectRoom(res.room);
+      syncEconomyDrafts(res.room);
+      await loadAuctions();
+      setNotice({
+        type: 'success',
+        message: `Updated team name to "${nextName}".`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to rename team.',
       });
     } finally {
       setSavingEconomy(false);
@@ -412,9 +494,9 @@ export function AdminAuctionsPage() {
                 )}
 
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="font-display-sans font-bold uppercase tracking-wider text-[#D4AF37]">
-                      Franchise Purses ({inspectRoom.franchises.length})
+                      Teams &amp; Purses ({inspectRoom.franchises.length}/20)
                     </h4>
                     {isSuperAdmin &&
                       inspectRoom.summary.status !== 'completed' &&
@@ -440,56 +522,153 @@ export function AdminAuctionsPage() {
                         </button>
                       )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {inspectRoom.franchises.map((f) => (
-                      <div key={f.id} className="p-3 bg-[#10233F] border border-[#1F3352] space-y-2">
-                        <div className="flex justify-between font-bold text-white">
-                          <span>{f.franchiseName}</span>
-                          <span className="font-mono text-[#D4AF37]">
-                            {formatAuctionMoney(f.remainingPurse, inspectRoom.rules.currency)}
-                          </span>
+
+                  {isSuperAdmin &&
+                    inspectRoom.summary.status !== 'completed' &&
+                    inspectRoom.summary.status !== 'cancelled' &&
+                    inspectRoom.franchises.length < 20 && (
+                      <form
+                        onSubmit={(e) => void handleAddTeam(e)}
+                        className="p-3 bg-[#10233F] border border-[#2A4166] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+                      >
+                        <div className="sm:col-span-5">
+                          <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                            Add New Team Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={40}
+                            placeholder="e.g. Titans XI"
+                            value={newTeamName}
+                            onChange={(e) => setNewTeamName(e.target.value)}
+                            className="w-full bg-[#0B1B33] border border-[#293852] px-2.5 py-1.5 text-white text-xs"
+                          />
                         </div>
-                        <p className="text-slate-400">
-                          {f.ownerDisplayName} · Squad {f.squadCount}/{inspectRoom.rules.maxSquadSize}
-                        </p>
-                        {isSuperAdmin &&
-                          inspectRoom.summary.status !== 'completed' &&
-                          inspectRoom.summary.status !== 'cancelled' && (
-                            <div className="flex items-center gap-1.5 pt-1">
-                              <input
-                                type="number"
-                                min={0}
-                                max={50000000000}
-                                step={inspectRoom.rules.currency === 'INR' ? 10000000 : 250000}
-                                value={franchisePurseDrafts[f.id] ?? String(f.remainingPurse)}
-                                aria-label={`Remaining purse for ${f.franchiseName}`}
-                                onChange={(e) =>
-                                  setFranchisePurseDrafts((prev) => ({
-                                    ...prev,
-                                    [f.id]: e.target.value,
-                                  }))
-                                }
-                                className="flex-1 bg-[#0B1B33] border border-[#293852] px-2 py-1 text-white font-mono text-[11px]"
-                              />
-                              <button
-                                type="button"
-                                disabled={savingEconomy}
-                                onClick={() => {
-                                  const parsed = Number(franchisePurseDrafts[f.id]);
-                                  if (Number.isFinite(parsed) && parsed >= 0) {
-                                    void handleSaveEconomy({
-                                      franchisePurseOverrides: { [f.id]: Math.round(parsed) },
-                                    });
-                                  }
-                                }}
-                                className="border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0B1B33] font-display-sans font-bold px-2 py-1 text-[10px] cursor-pointer"
-                              >
-                                Set
-                              </button>
-                            </div>
-                          )}
-                      </div>
-                    ))}
+                        <div className="sm:col-span-4">
+                          <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                            City (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={28}
+                            placeholder="e.g. Ahmedabad"
+                            value={newTeamCity}
+                            onChange={(e) => setNewTeamCity(e.target.value)}
+                            className="w-full bg-[#0B1B33] border border-[#293852] px-2.5 py-1.5 text-white text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <button
+                            type="submit"
+                            disabled={savingEconomy || newTeamName.trim().length < 2}
+                            className="w-full inline-flex items-center justify-center gap-1 bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-50 text-[#0B1B33] font-display-sans font-bold px-3 py-1.5 text-xs cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Add Team</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {inspectRoom.franchises.map((f) => {
+                      const draftName = teamNameDrafts[f.id] ?? f.franchiseName;
+                      const draftCity = teamCityDrafts[f.id] ?? f.city;
+                      const nameDirty =
+                        draftName.trim() !== f.franchiseName || draftCity.trim() !== f.city;
+                      return (
+                        <div key={f.id} className="p-3 bg-[#10233F] border border-[#1F3352] space-y-2">
+                          <div className="flex justify-between font-bold text-white gap-2">
+                            <span className="truncate">{f.franchiseName}</span>
+                            <span className="font-mono text-[#D4AF37] shrink-0">
+                              {formatAuctionMoney(f.remainingPurse, inspectRoom.rules.currency)}
+                            </span>
+                          </div>
+                          <p className="text-slate-400">
+                            {f.city} · {f.ownerDisplayName} · Squad {f.squadCount}/{inspectRoom.rules.maxSquadSize}
+                          </p>
+                          {isSuperAdmin &&
+                            inspectRoom.summary.status !== 'completed' &&
+                            inspectRoom.summary.status !== 'cancelled' && (
+                              <div className="space-y-1.5 pt-1 border-t border-[#1F3352]">
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    minLength={2}
+                                    maxLength={40}
+                                    value={draftName}
+                                    aria-label={`Team name for ${f.franchiseName}`}
+                                    onChange={(e) =>
+                                      setTeamNameDrafts((prev) => ({
+                                        ...prev,
+                                        [f.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="flex-1 min-w-0 bg-[#0B1B33] border border-[#293852] px-2 py-1 text-white text-[11px]"
+                                    placeholder="Team Name"
+                                  />
+                                  <input
+                                    type="text"
+                                    maxLength={28}
+                                    value={draftCity}
+                                    aria-label={`City for ${f.franchiseName}`}
+                                    onChange={(e) =>
+                                      setTeamCityDrafts((prev) => ({
+                                        ...prev,
+                                        [f.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="w-24 bg-[#0B1B33] border border-[#293852] px-2 py-1 text-white text-[11px]"
+                                    placeholder="City"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingEconomy || !nameDirty || draftName.trim().length < 2}
+                                    onClick={() => void handleRenameTeam(f.id)}
+                                    className="border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0B1B33] disabled:opacity-35 font-display-sans font-bold px-2 py-1 text-[10px] cursor-pointer whitespace-nowrap"
+                                  >
+                                    Rename
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={50000000000}
+                                    step={inspectRoom.rules.currency === 'INR' ? 10000000 : 250000}
+                                    value={franchisePurseDrafts[f.id] ?? String(f.remainingPurse)}
+                                    aria-label={`Remaining purse for ${f.franchiseName}`}
+                                    onChange={(e) =>
+                                      setFranchisePurseDrafts((prev) => ({
+                                        ...prev,
+                                        [f.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="flex-1 bg-[#0B1B33] border border-[#293852] px-2 py-1 text-white font-mono text-[11px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingEconomy}
+                                    onClick={() => {
+                                      const parsed = Number(franchisePurseDrafts[f.id]);
+                                      if (Number.isFinite(parsed) && parsed >= 0) {
+                                        void handleSaveEconomy({
+                                          franchisePurseOverrides: { [f.id]: Math.round(parsed) },
+                                        });
+                                      }
+                                    }}
+                                    className="border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0B1B33] font-display-sans font-bold px-2 py-1 text-[10px] cursor-pointer"
+                                  >
+                                    Set
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 

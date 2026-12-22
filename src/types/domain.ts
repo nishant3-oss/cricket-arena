@@ -656,7 +656,8 @@ export interface AuctionEventRecord {
     | 'PARTICIPANT_JOINED'
     | 'PARTICIPANT_LEFT'
     | 'PARTICIPANT_RECONNECTED'
-    | 'ADMIN_ECONOMY_UPDATED';
+    | 'ADMIN_ECONOMY_UPDATED'
+    | 'FRANCHISE_UPDATED';
   message: string;
   createdAt: string;
 }

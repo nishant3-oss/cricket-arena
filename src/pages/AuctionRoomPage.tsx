@@ -10,7 +10,9 @@ import {
   Info,
   LogOut,
   Pause,
+  Pencil,
   Play,
+  Plus,
   Radio,
   Save,
   Shield,
@@ -315,6 +317,8 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
     passLot,
     setReady,
     selectFranchise,
+    renameFranchise,
+    addFranchise,
     toggleShortlist,
     setAutoBid,
     startAuction,
@@ -339,6 +343,12 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
   const [lobbyPurseDraft, setLobbyPurseDraft] = useState<string>('');
   const [showTeamPurseOverrides, setShowTeamPurseOverrides] = useState(false);
   const [teamPurseDrafts, setTeamPurseDrafts] = useState<Record<string, string>>({});
+  const [editingFranchiseId, setEditingFranchiseId] = useState<string | null>(null);
+  const [editTeamName, setEditTeamName] = useState('');
+  const [editTeamCity, setEditTeamCity] = useState('');
+  const [showAddTeamForm, setShowAddTeamForm] = useState(false);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamCity, setNewTeamCity] = useState('');
 
   const prevEventIdRef = React.useRef<string | null>(null);
   const prevSettledCountRef = React.useRef<number | null>(null);
@@ -349,6 +359,8 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
     setLastConcludedLotId(null);
     setShowAllSquadsModal(false);
     setShowTeamPurseOverrides(false);
+    setEditingFranchiseId(null);
+    setShowAddTeamForm(false);
   }, [auctionId]);
 
   useEffect(() => {
@@ -603,64 +615,215 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 [@media(max-height:500px)]:grid-cols-12 gap-3 overflow-hidden">
             {/* Franchise Seat Picker */}
             <EditorialCard className="lg:col-span-7 [@media(max-height:500px)]:col-span-7 min-h-0 flex flex-col overflow-hidden p-4">
-              <div className="flex items-center justify-between border-b border-[#E2DDD3] pb-3">
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DDD3] pb-3">
                 <div>
                   <h3 className="font-editorial text-lg font-bold text-[#0B1B33]">
                     Select Franchise Seat
                   </h3>
                   <p className="text-xs text-[#475569]">
-                    Claim an unclaimed franchise. Duplicate ownership is strictly prevented server-side.
+                    Claim a franchise, rename your team{isHost ? ' (or any team)' : ''}, or add new teams up to 20.
                   </p>
                 </div>
-                <span className="font-mono text-xs text-[#0B1B33]">
-                  {room.participants.length}/{room.summary.maxHumanPlayers} Humans
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs text-[#0B1B33]">
+                    {room.participants.length}/{room.summary.maxHumanPlayers} Humans · {room.franchises.length}/20 Teams
+                  </span>
+                  {room.franchises.length < 20 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddTeamForm((v) => !v)}
+                      className="inline-flex items-center gap-1 bg-[#0B1B33] hover:bg-[#1E40AF] text-[#D4AF37] font-display-sans font-bold text-[11px] px-2.5 py-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{showAddTeamForm ? 'Close' : 'Add Team'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="mt-3 flex-1 min-h-0 overflow-y-auto hud-scroll pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {showAddTeamForm && room.franchises.length < 20 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = newTeamName.trim();
+                    if (trimmed.length < 2) return;
+                    void addFranchise({
+                      franchiseName: trimmed,
+                      city: newTeamCity.trim() || undefined,
+                    }).then(() => {
+                      setNewTeamName('');
+                      setNewTeamCity('');
+                      setShowAddTeamForm(false);
+                    });
+                  }}
+                  className="shrink-0 mt-3 p-3 bg-[#F8F6F0] border border-[#E2DDD3] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end text-xs"
+                >
+                  <div className="sm:col-span-5">
+                    <label className="block text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#475569] mb-1">
+                      New Team Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={40}
+                      placeholder="e.g. Royal Challengers"
+                      value={newTeamName}
+                      onChange={(e) => setNewTeamName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-[#CBD5E1] bg-white text-[#0B1B33]"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] font-display-sans font-bold uppercase tracking-wider text-[#475569] mb-1">
+                      City (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={28}
+                      placeholder="e.g. Bengaluru"
+                      value={newTeamCity}
+                      onChange={(e) => setNewTeamCity(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-[#CBD5E1] bg-white text-[#0B1B33]"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={newTeamName.trim().length < 2}
+                      className="w-full bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-50 text-[#0B1B33] font-display-sans font-bold text-xs py-1.5 px-3 cursor-pointer"
+                    >
+                      Add to Lobby
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="mt-3 flex-1 min-h-0 overflow-y-auto hud-scroll pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start">
                 {room.franchises.map((f) => {
                   const isMine = f.ownerUserId === player.id;
                   const takenByOther = f.ownerUserId !== null && !isMine;
+                  const canRename = isMine || isHost;
+                  const isEditing = editingFranchiseId === f.id;
+
                   return (
-                    <button
+                    <div
                       key={f.id}
-                      type="button"
-                      disabled={takenByOther}
-                      onClick={() => void selectFranchise(f.id)}
                       className={`p-3 border text-left transition-colors ${
                         isMine
-                          ? 'border-[#1E40AF] bg-[#1E40AF]/5 cursor-default'
+                          ? 'border-[#1E40AF] bg-[#1E40AF]/5'
                           : takenByOther
-                            ? 'border-[#E2DDD3] bg-[#F8F6F0] opacity-70 cursor-not-allowed'
-                            : 'border-[#CBD5E1] bg-white hover:border-[#0B1B33] cursor-pointer'
+                            ? 'border-[#E2DDD3] bg-[#F8F6F0]'
+                            : 'border-[#CBD5E1] bg-white hover:border-[#0B1B33]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-3 h-3 shrink-0" style={{ backgroundColor: f.accentHex }} />
-                          <span className="font-display-sans text-xs font-bold text-[#0B1B33] truncate">
-                            {f.franchiseName}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[10px] text-[#475569] shrink-0">{f.city}</span>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-display-sans">
-                        <p className="truncate">
-                          {isMine ? (
-                            <span className="text-[#1E40AF] font-bold">Your Selected Club</span>
-                          ) : takenByOther ? (
-                            <span className="text-[#0B1B33] font-semibold">Claimed by {f.ownerDisplayName}</span>
-                          ) : (
-                            <span className="text-[#475569]">
-                              Open ({room.summary.allowAiBackfill ? 'AI Backfill' : 'Human slot'})
-                            </span>
-                          )}
-                        </p>
-                        <span className="font-mono text-[10px] font-bold text-[#0B1B33] shrink-0 tabular-nums">
-                          {formatAuctionMoney(f.initialPurse, room.rules.currency)}
-                        </span>
-                      </div>
-                    </button>
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const trimmed = editTeamName.trim();
+                            if (trimmed.length < 2) return;
+                            void renameFranchise(f.id, {
+                              franchiseName: trimmed,
+                              city: editTeamCity.trim() || undefined,
+                            }).then(() => setEditingFranchiseId(null));
+                          }}
+                          className="space-y-2 text-xs"
+                        >
+                          <div className="grid grid-cols-1 gap-1.5">
+                            <input
+                              type="text"
+                              required
+                              minLength={2}
+                              maxLength={40}
+                              value={editTeamName}
+                              aria-label={`Rename ${f.franchiseName}`}
+                              onChange={(e) => setEditTeamName(e.target.value)}
+                              className="w-full px-2 py-1 border border-[#1E40AF] bg-white text-[#0B1B33] font-semibold"
+                              placeholder="Team Name"
+                            />
+                            <input
+                              type="text"
+                              maxLength={28}
+                              value={editTeamCity}
+                              aria-label={`City for ${f.franchiseName}`}
+                              onChange={(e) => setEditTeamCity(e.target.value)}
+                              className="w-full px-2 py-1 border border-[#CBD5E1] bg-white text-[#0B1B33] text-[11px]"
+                              placeholder="City (Optional)"
+                            />
+                          </div>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingFranchiseId(null)}
+                              className="px-2 py-1 border border-[#CBD5E1] bg-white text-[#475569] text-[11px] font-display-sans font-semibold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={editTeamName.trim().length < 2}
+                              className="px-2.5 py-1 bg-[#1E40AF] hover:bg-[#0B1B33] disabled:opacity-50 text-white text-[11px] font-display-sans font-bold cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={takenByOther}
+                              onClick={() => void selectFranchise(f.id)}
+                              className={`flex-1 min-w-0 text-left ${
+                                takenByOther ? 'cursor-not-allowed opacity-75' : isMine ? 'cursor-default' : 'cursor-pointer'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="w-3 h-3 shrink-0" style={{ backgroundColor: f.accentHex }} />
+                                  <span className="font-display-sans text-xs font-bold text-[#0B1B33] truncate">
+                                    {f.franchiseName}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[10px] text-[#475569] shrink-0">{f.city}</span>
+                              </div>
+                              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-display-sans">
+                                <p className="truncate">
+                                  {isMine ? (
+                                    <span className="text-[#1E40AF] font-bold">Your Selected Club</span>
+                                  ) : takenByOther ? (
+                                    <span className="text-[#0B1B33] font-semibold">Claimed by {f.ownerDisplayName}</span>
+                                  ) : (
+                                    <span className="text-[#475569]">
+                                      Open ({room.summary.allowAiBackfill ? 'AI Backfill' : 'Human slot'})
+                                    </span>
+                                  )}
+                                </p>
+                                <span className="font-mono text-[10px] font-bold text-[#0B1B33] shrink-0 tabular-nums">
+                                  {formatAuctionMoney(f.initialPurse, room.rules.currency)}
+                                </span>
+                              </div>
+                            </button>
+                            {canRename && (
+                              <button
+                                type="button"
+                                aria-label={`Edit team name for ${f.franchiseName}`}
+                                title="Change team name"
+                                onClick={() => {
+                                  setEditingFranchiseId(f.id);
+                                  setEditTeamName(f.franchiseName);
+                                  setEditTeamCity(f.city);
+                                }}
+                                className="shrink-0 p-1.5 border border-[#CBD5E1] bg-white hover:border-[#1E40AF] text-[#475569] hover:text-[#1E40AF] cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   );
                 })}
               </div>

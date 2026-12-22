@@ -22,6 +22,19 @@ type IncomingClientMessage =
   | { type: 'pass_lot' }
   | { type: 'set_ready'; ready: boolean }
   | { type: 'select_franchise'; franchiseId: string }
+  | {
+      type: 'rename_franchise';
+      franchiseId: string;
+      franchiseName?: string;
+      city?: string;
+      accentHex?: string;
+    }
+  | {
+      type: 'add_franchise';
+      franchiseName: string;
+      city?: string;
+      accentHex?: string;
+    }
   | { type: 'toggle_shortlist'; playerId: string }
   | { type: 'set_auto_bid'; lotId: string; maxAmount: number | null }
   | { type: 'start_auction' }
@@ -82,6 +95,12 @@ export function translateAuctionError(err: unknown): string {
     PRIVATE_ROOM_CODE_REQUIRED: 'A valid room invite code is required for private rooms.',
     NO_PARTICIPANTS: 'At least one participant is required.',
     NOT_A_PARTICIPANT: 'Join this room first before selecting a franchise.',
+    FRANCHISE_NOT_FOUND: 'Team not found in this auction room.',
+    INVALID_FRANCHISE_NAME: 'Team name must be between 2 and 40 characters.',
+    FRANCHISE_NAME_TAKEN: 'Another team in this room already uses that name.',
+    MAX_FRANCHISES_REACHED: 'Maximum limit of 20 teams reached for this room.',
+    FRANCHISE_RENAME_FORBIDDEN: 'You can only rename your own team unless you are the room host.',
+    ROOM_ALREADY_FINISHED: 'Cannot modify teams after an auction has completed or been cancelled.',
   };
   return map[code] ?? code;
 }
@@ -213,6 +232,24 @@ export function attachAuctionWebSocketServer(_httpServer: HttpServer) {
           case 'select_franchise': {
             const state = auctionEngine.selectFranchiseSeat(auctionId, user.id, msg.franchiseId);
             sendJson(ws, { type: 'auction:ack', action: 'select_franchise', state });
+            break;
+          }
+          case 'rename_franchise': {
+            const state = auctionEngine.renameLobbyFranchise(auctionId, user.id, msg.franchiseId, {
+              franchiseName: msg.franchiseName,
+              city: msg.city,
+              accentHex: msg.accentHex,
+            });
+            sendJson(ws, { type: 'auction:ack', action: 'rename_franchise', state });
+            break;
+          }
+          case 'add_franchise': {
+            const state = auctionEngine.addLobbyFranchise(auctionId, user.id, {
+              franchiseName: msg.franchiseName,
+              city: msg.city,
+              accentHex: msg.accentHex,
+            });
+            sendJson(ws, { type: 'auction:ack', action: 'add_franchise', state });
             break;
           }
           case 'toggle_shortlist': {

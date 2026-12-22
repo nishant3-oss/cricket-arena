@@ -1551,6 +1551,54 @@ export function createApiApp(): express.Express {
     }
   });
 
+  app.post('/api/auctions/:id/franchises', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    const b = req.body ?? {};
+    if (typeof b.franchiseName !== 'string' || b.franchiseName.trim().length < 2) {
+      res.status(400).json({ error: 'Team name must be between 2 and 40 characters.' });
+      return;
+    }
+    try {
+      const room = auctionEngine.addLobbyFranchise(String(req.params.id), req.player!.id, {
+        franchiseName: b.franchiseName,
+        city: typeof b.city === 'string' ? b.city : undefined,
+        accentHex: typeof b.accentHex === 'string' ? b.accentHex : undefined,
+      });
+      res.status(201).json({ room });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      const status = code === 'FRANCHISE_NAME_TAKEN' || code === 'MAX_FRANCHISES_REACHED' ? 409 : 400;
+      res.status(status).json({ error: translateAuctionError(err) });
+    }
+  });
+
+  app.patch('/api/auctions/:id/franchises/:franchiseId', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+    const b = req.body ?? {};
+    try {
+      const room = auctionEngine.renameLobbyFranchise(
+        String(req.params.id),
+        req.player!.id,
+        String(req.params.franchiseId),
+        {
+          franchiseName: typeof b.franchiseName === 'string' ? b.franchiseName : undefined,
+          city: typeof b.city === 'string' ? b.city : undefined,
+          accentHex: typeof b.accentHex === 'string' ? b.accentHex : undefined,
+        },
+      );
+      res.json({ room });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      const status =
+        code === 'FRANCHISE_RENAME_FORBIDDEN'
+          ? 403
+          : code === 'FRANCHISE_NAME_TAKEN'
+            ? 409
+            : code === 'FRANCHISE_NOT_FOUND'
+              ? 404
+              : 400;
+      res.status(status).json({ error: translateAuctionError(err) });
+    }
+  });
+
   app.post('/api/auctions/:id/ready', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
     const { ready } = req.body ?? {};
     try {
@@ -1954,6 +2002,101 @@ export function createApiApp(): express.Express {
         res.json({ room });
       } catch (err) {
         res.status(400).json({ error: translateAuctionError(err) });
+      }
+    },
+  );
+
+  app.post(
+    '/api/admin/auctions/:id/franchises',
+    requireAdminAuth,
+    requireAdminPermission('auctions.manage'),
+    (req: AuthedAdminRequest, res) => {
+      if (req.admin!.roleSlug !== 'super_admin') {
+        res.status(403).json({ error: 'Only a Super Admin can add teams to an auction room.' });
+        return;
+      }
+      const b = req.body ?? {};
+      if (typeof b.franchiseName !== 'string' || b.franchiseName.trim().length < 2) {
+        res.status(400).json({ error: 'Team name must be between 2 and 40 characters.' });
+        return;
+      }
+      if (
+        b.startingPurse !== undefined &&
+        (typeof b.startingPurse !== 'number' ||
+          !Number.isFinite(b.startingPurse) ||
+          b.startingPurse < 500000 ||
+          b.startingPurse > 50000000000)
+      ) {
+        res.status(400).json({ error: 'Starting purse must be between 500,000 and 50,000,000,000.' });
+        return;
+      }
+      try {
+        const room = auctionEngine.adminAddFranchise(String(req.params.id), {
+          franchiseName: b.franchiseName,
+          city: typeof b.city === 'string' ? b.city : undefined,
+          accentHex: typeof b.accentHex === 'string' ? b.accentHex : undefined,
+          startingPurse: typeof b.startingPurse === 'number' ? b.startingPurse : undefined,
+        });
+        arenaStore.recordAudit({
+          actorAdminId: req.admin!.id,
+          actorEmail: req.admin!.email,
+          actorRole: req.admin!.roleName,
+          action: 'ADMIN_FRANCHISE_ADDED',
+          targetType: 'auction_room',
+          targetId: room.summary.id,
+          severity: 'info',
+          summary: `Super Admin added team "${b.franchiseName.trim()}" to room ${room.summary.roomCode}.`,
+          metadata: { roomCode: room.summary.roomCode, teamCount: room.franchises.length },
+        });
+        res.status(201).json({ room });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : '';
+        const status = code === 'FRANCHISE_NAME_TAKEN' || code === 'MAX_FRANCHISES_REACHED' ? 409 : 400;
+        res.status(status).json({ error: translateAuctionError(err) });
+      }
+    },
+  );
+
+  app.patch(
+    '/api/admin/auctions/:id/franchises/:franchiseId',
+    requireAdminAuth,
+    requireAdminPermission('auctions.manage'),
+    (req: AuthedAdminRequest, res) => {
+      if (req.admin!.roleSlug !== 'super_admin') {
+        res.status(403).json({ error: 'Only a Super Admin can rename teams in an auction room.' });
+        return;
+      }
+      const b = req.body ?? {};
+      try {
+        const room = auctionEngine.adminRenameFranchise(
+          String(req.params.id),
+          String(req.params.franchiseId),
+          {
+            franchiseName: typeof b.franchiseName === 'string' ? b.franchiseName : undefined,
+            city: typeof b.city === 'string' ? b.city : undefined,
+            accentHex: typeof b.accentHex === 'string' ? b.accentHex : undefined,
+          },
+        );
+        arenaStore.recordAudit({
+          actorAdminId: req.admin!.id,
+          actorEmail: req.admin!.email,
+          actorRole: req.admin!.roleName,
+          action: 'ADMIN_FRANCHISE_RENAMED',
+          targetType: 'auction_room',
+          targetId: room.summary.id,
+          severity: 'info',
+          summary: `Super Admin updated team ${String(req.params.franchiseId)} in room ${room.summary.roomCode}.`,
+          metadata: {
+            roomCode: room.summary.roomCode,
+            franchiseId: String(req.params.franchiseId),
+            franchiseName: typeof b.franchiseName === 'string' ? b.franchiseName.trim() : undefined,
+          },
+        });
+        res.json({ room });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : '';
+        const status = code === 'FRANCHISE_NAME_TAKEN' ? 409 : code === 'FRANCHISE_NOT_FOUND' ? 404 : 400;
+        res.status(status).json({ error: translateAuctionError(err) });
       }
     },
   );
