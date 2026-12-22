@@ -160,6 +160,7 @@ class OnlineLeagueStore {
         customStartingPurse: league.purseAmount,
         customMaxSquad: league.maxSquadSize,
         customMaxOverseas: league.maxOverseas,
+        customFranchiseCount: league.maxFranchises,
         competitionMode: league.isRanked ? 'online_ranked' : 'online_casual',
         onlineLeagueSeasonId: league.id,
       });
@@ -227,7 +228,7 @@ class OnlineLeagueStore {
       leagueCode: league.code,
       cricketFormat: league.cricketFormat,
       tournamentFormat: 'league_playoffs',
-      teamCount: Math.max(registeredProfiles.length, Math.min(6, league.maxFranchises)),
+      teamCount: Math.max(registeredProfiles.length, league.maxFranchises),
       qualificationSlots: registeredProfiles.length >= 4 ? 4 : 2,
       competitionMode: league.isRanked ? 'online_ranked' : 'online_casual',
       onlineLeagueSeasonId: league.id,
@@ -298,11 +299,18 @@ class OnlineLeagueStore {
       league.seasonCode = patch.seasonCode.trim().toUpperCase();
     }
     if (typeof patch.isRanked === 'boolean') league.isRanked = patch.isRanked;
-    if (typeof patch.minHumanOwners === 'number') {
-      league.minHumanOwners = Math.max(1, Math.min(8, Math.round(patch.minHumanOwners)));
+    if (typeof patch.maxFranchises === 'number' && Number.isFinite(patch.maxFranchises)) {
+      const nextMax = Math.max(2, Math.min(20, Math.round(patch.maxFranchises)));
+      if (nextMax < league.registeredUserIds.length) {
+        throw new Error('MAX_FRANCHISES_BELOW_REGISTERED');
+      }
+      league.maxFranchises = nextMax;
+      if (league.minHumanOwners > league.maxFranchises) {
+        league.minHumanOwners = league.maxFranchises;
+      }
     }
-    if (typeof patch.maxFranchises === 'number') {
-      league.maxFranchises = Math.max(2, Math.min(12, Math.round(patch.maxFranchises)));
+    if (typeof patch.minHumanOwners === 'number' && Number.isFinite(patch.minHumanOwners)) {
+      league.minHumanOwners = Math.max(1, Math.min(league.maxFranchises, Math.round(patch.minHumanOwners)));
     }
     if (typeof patch.purseAmount === 'number') {
       league.purseAmount = Math.max(500000, Math.round(patch.purseAmount));
@@ -332,11 +340,12 @@ class OnlineLeagueStore {
       targetType: 'online_league',
       targetId: league.id,
       severity: 'info',
-      summary: `Updated online league ${league.code} (${league.status}, ${league.isRanked ? 'Ranked' : 'Casual'}).`,
+      summary: `Updated online league ${league.code} (${league.maxFranchises} teams, ${league.status}, ${league.isRanked ? 'Ranked' : 'Casual'}).`,
       metadata: {
         leagueCode: league.code,
         status: league.status,
         isRanked: league.isRanked,
+        maxFranchises: league.maxFranchises,
       },
     });
 
@@ -387,8 +396,14 @@ class OnlineLeagueStore {
       status: 'registration_open',
       isRanked: input.isRanked ?? true,
       requiresOnline: true,
-      minHumanOwners: Math.max(1, Math.min(8, Math.round(input.minHumanOwners ?? 2))),
-      maxFranchises: Math.max(2, Math.min(12, Math.round(input.maxFranchises ?? 6))),
+      maxFranchises: Math.max(2, Math.min(20, Math.round(input.maxFranchises ?? 8))),
+      minHumanOwners: Math.max(
+        1,
+        Math.min(
+          Math.max(2, Math.min(20, Math.round(input.maxFranchises ?? 8))),
+          Math.round(input.minHumanOwners ?? 2),
+        ),
+      ),
       registeredUserIds: [],
       registeredOwners: [],
       registrationOpensAt: now,

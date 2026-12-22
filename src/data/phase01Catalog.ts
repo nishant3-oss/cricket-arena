@@ -34,7 +34,7 @@ export const OFFICIAL_LEAGUES_CATALOG: OfficialLeagueBlueprint[] = [
     minSquadSize: 18,
     maxSquadSize: 25,
     maxOverseas: 8,
-    defaultFranchises: 8,
+    defaultFranchises: 10,
     accentHex: '#1E40AF',
     description: 'Flagship international T20 auction circuit with deep marquee bidding wars and 8-overseas squad rules.',
   },

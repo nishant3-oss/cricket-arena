@@ -592,6 +592,10 @@ export function AdminTournamentsPage() {
                     <option value={4}>4 Teams</option>
                     <option value={6}>6 Teams</option>
                     <option value={8}>8 Teams</option>
+                    <option value={10}>10 Teams (IPL)</option>
+                    <option value={12}>12 Teams</option>
+                    <option value={14}>14 Teams</option>
+                    <option value={16}>16 Teams</option>
                   </select>
                 </div>
               </div>

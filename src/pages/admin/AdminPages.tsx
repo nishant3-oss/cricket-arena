@@ -1233,9 +1233,12 @@ export const AdminDraftsPlaceholder = () => (
 );
 
 export function AdminLeaguesPlaceholder() {
+  const { admin } = useAuth();
+  const isSuperAdmin = admin?.roleSlug === 'super_admin';
   const [leagues, setLeagues] = useState<OfficialLeagueSeason[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyCode, setBusyCode] = useState<string | null>(null);
+  const [teamCountDrafts, setTeamCountDrafts] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState<BannerNotice | null>(null);
 
   // Create custom league form
@@ -1243,7 +1246,7 @@ export function AdminLeaguesPlaceholder() {
   const [newName, setNewName] = useState('');
   const [newRegion, setNewRegion] = useState('International');
   const [newMinHumans, setNewMinHumans] = useState(2);
-  const [newMaxFranchises, setNewMaxFranchises] = useState(8);
+  const [newMaxFranchises, setNewMaxFranchises] = useState(10);
   const [newRanked, setNewRanked] = useState(true);
   const [creating, setCreating] = useState(false);
 
@@ -1256,6 +1259,9 @@ export function AdminLeaguesPlaceholder() {
     try {
       const res = await apiRequest<{ leagues: OfficialLeagueSeason[] }>('/api/admin/leagues/online');
       setLeagues(res.leagues);
+      setTeamCountDrafts(
+        Object.fromEntries(res.leagues.map((l) => [l.code, l.maxFranchises])),
+      );
     } catch (err) {
       setNotice({
         type: 'error',
@@ -1272,7 +1278,12 @@ export function AdminLeaguesPlaceholder() {
 
   const handleUpdateLeague = async (
     code: string,
-    patch: { status?: OnlineLeagueStatus; isRanked?: boolean; unavailableReason?: string | null },
+    patch: {
+      status?: OnlineLeagueStatus;
+      isRanked?: boolean;
+      maxFranchises?: number;
+      unavailableReason?: string | null;
+    },
   ) => {
     setBusyCode(code);
     setNotice(null);
@@ -1282,9 +1293,13 @@ export function AdminLeaguesPlaceholder() {
         { method: 'PATCH', body: patch },
       );
       setLeagues((prev) => prev.map((l) => (l.code === code ? res.league : l)));
+      setTeamCountDrafts((prev) => ({ ...prev, [code]: res.league.maxFranchises }));
       setNotice({
         type: 'success',
-        message: `Updated ${res.league.shortName} status to ${res.league.status.replace('_', ' ')}.`,
+        message:
+          patch.maxFranchises !== undefined
+            ? `Updated ${res.league.shortName} to ${res.league.maxFranchises} competing teams.`
+            : `Updated ${res.league.shortName} status to ${res.league.status.replace('_', ' ')}.`,
       });
     } catch (err) {
       setNotice({
@@ -1337,6 +1352,7 @@ export function AdminLeaguesPlaceholder() {
         },
       });
       setLeagues((prev) => [...prev, res.league]);
+      setTeamCountDrafts((prev) => ({ ...prev, [res.league.code]: res.league.maxFranchises }));
       setNewCode('');
       setNewName('');
       setNotice({
@@ -1418,24 +1434,30 @@ export function AdminLeaguesPlaceholder() {
                 className="bg-[#0B1B33] border border-[#293852] px-3 py-2 text-white"
               />
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={2}
-                  max={10}
-                  value={newMinHumans}
-                  onChange={(e) => setNewMinHumans(Number(e.target.value))}
-                  aria-label="Min Human Owners"
-                  className="w-1/2 bg-[#0B1B33] border border-[#293852] px-2 py-2 text-white font-mono"
-                />
-                <input
-                  type="number"
-                  min={4}
-                  max={12}
-                  value={newMaxFranchises}
-                  onChange={(e) => setNewMaxFranchises(Number(e.target.value))}
-                  aria-label="Max Franchises"
-                  className="w-1/2 bg-[#0B1B33] border border-[#293852] px-2 py-2 text-white font-mono"
-                />
+                <label className="w-1/2 flex flex-col gap-0.5 text-[10px] text-slate-400">
+                  <span>Min Owners</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={newMaxFranchises}
+                    value={newMinHumans}
+                    onChange={(e) => setNewMinHumans(Number(e.target.value))}
+                    aria-label="Min Human Owners"
+                    className="w-full bg-[#0B1B33] border border-[#293852] px-2 py-1.5 text-white font-mono text-xs"
+                  />
+                </label>
+                <label className="w-1/2 flex flex-col gap-0.5 text-[10px] text-slate-400">
+                  <span>Competing Teams</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={20}
+                    value={newMaxFranchises}
+                    onChange={(e) => setNewMaxFranchises(Number(e.target.value))}
+                    aria-label="Competing Teams"
+                    className="w-full bg-[#0B1B33] border border-[#293852] px-2 py-1.5 text-white font-mono text-xs"
+                  />
+                </label>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
@@ -1497,14 +1519,17 @@ export function AdminLeaguesPlaceholder() {
                 <tr className="border-b border-[#1F3352] text-slate-400 font-display-sans uppercase">
                   <th className="p-3.5">Circuit</th>
                   <th className="p-3.5">Season / Format</th>
-                  <th className="p-3.5">Owners</th>
+                  <th className="p-3.5">Teams / Owners</th>
                   <th className="p-3.5">Ranked</th>
                   <th className="p-3.5">Status Control</th>
                   <th className="p-3.5 text-right">Tournament</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1F3352]">
-                {leagues.map((lg) => (
+                {leagues.map((lg) => {
+                  const draftCount = teamCountDrafts[lg.code] ?? lg.maxFranchises;
+                  const countDirty = draftCount !== lg.maxFranchises;
+                  return (
                   <tr key={lg.code} className="hover:bg-[#0B1B33]/50">
                     <td className="p-3.5">
                       <p className="font-display-sans font-bold text-white">{lg.name}</p>
@@ -1515,8 +1540,53 @@ export function AdminLeaguesPlaceholder() {
                     <td className="p-3.5 text-slate-300">
                       {lg.seasonLabel} ({lg.cricketFormat})
                     </td>
-                    <td className="p-3.5 font-mono text-white tabular-nums">
-                      {lg.registeredOwners.length}/{lg.maxFranchises} (Min {lg.minHumanOwners})
+                    <td className="p-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-white tabular-nums whitespace-nowrap">
+                          {lg.registeredOwners.length}/{lg.maxFranchises}
+                        </span>
+                        {isSuperAdmin ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={Math.max(2, lg.registeredOwners.length)}
+                              max={20}
+                              value={draftCount}
+                              aria-label={`Competing teams for ${lg.shortName}`}
+                              onChange={(e) => {
+                                const val = Math.round(Number(e.target.value));
+                                setTeamCountDrafts((prev) => ({ ...prev, [lg.code]: val }));
+                              }}
+                              className="w-14 bg-[#0B1B33] border border-[#293852] focus:border-[#D4AF37] px-1.5 py-1 text-white font-mono text-[11px] text-center"
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                busyCode === lg.code ||
+                                !countDirty ||
+                                !Number.isFinite(draftCount) ||
+                                draftCount < Math.max(2, lg.registeredOwners.length) ||
+                                draftCount > 20
+                              }
+                              onClick={() =>
+                                void handleUpdateLeague(lg.code, { maxFranchises: draftCount })
+                              }
+                              className="bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-35 text-[#0B1B33] font-display-sans font-bold px-2 py-1 text-[10px] cursor-pointer whitespace-nowrap"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-slate-500 whitespace-nowrap">
+                            (Min {lg.minHumanOwners})
+                          </span>
+                        )}
+                      </div>
+                      {isSuperAdmin && (
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono">
+                          Min {lg.minHumanOwners} owners · 2–20 teams
+                        </p>
+                      )}
                     </td>
                     <td className="p-3.5">
                       <button
@@ -1565,7 +1635,8 @@ export function AdminLeaguesPlaceholder() {
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </EditorialCard>

@@ -32,6 +32,7 @@ import { auctionSound } from '../lib/auctionAudio.ts';
 import { PlayerAvatar } from '../components/players/PlayerAvatar.tsx';
 import { EditorialCard, NotificationBanner, type BannerNotice } from '../components/ui/EditorialPrimitives.tsx';
 import { AuctionResultsView } from '../components/auction/AuctionResultsView.tsx';
+import { AllTeamSquadsModal } from '../components/auction/AllTeamSquadsModal.tsx';
 import {
   computeMaxAllowedBid,
   evaluateBidValidation,
@@ -325,12 +326,23 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
   const [desktopRightTab, setDesktopRightTab] = useState<'bids' | 'queue' | 'shortlist'>('bids');
   const [scoutLot, setScoutLot] = useState<AuctionLotState | null>(null);
   const [showAutoBidModal, setShowAutoBidModal] = useState(false);
+  const [showAllSquadsModal, setShowAllSquadsModal] = useState(false);
+  const [autoShowSquadsAfterLot, setAutoShowSquadsAfterLot] = useState(true);
+  const [lastConcludedLotId, setLastConcludedLotId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [saveToast, setSaveToast] = useState<BannerNotice | null>(null);
   const [replaying, setReplaying] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => auctionSound.isEnabled());
 
   const prevEventIdRef = React.useRef<string | null>(null);
+  const prevSettledCountRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    prevEventIdRef.current = null;
+    prevSettledCountRef.current = null;
+    setLastConcludedLotId(null);
+    setShowAllSquadsModal(false);
+  }, [auctionId]);
 
   useEffect(() => {
     if (actionError) {
@@ -350,6 +362,33 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
     else if (latest.type === 'PLAYER_SOLD') auctionSound.playSoldGavel();
     else if (latest.type === 'PLAYER_UNSOLD') auctionSound.playUnsold();
   }, [room?.events, soundEnabled]);
+
+  useEffect(() => {
+    if (!room) return;
+    const settledLots = room.lots.filter((l) => l.status === 'sold' || l.status === 'unsold');
+    const latestSettled =
+      settledLots.length > 0
+        ? settledLots.reduce((acc, l) => (l.lotOrder > acc.lotOrder ? l : acc), settledLots[0])
+        : null;
+
+    if (prevSettledCountRef.current === null) {
+      prevSettledCountRef.current = settledLots.length;
+      if (latestSettled) {
+        setLastConcludedLotId(latestSettled.id);
+      }
+      return;
+    }
+
+    if (settledLots.length > prevSettledCountRef.current && latestSettled) {
+      prevSettledCountRef.current = settledLots.length;
+      setLastConcludedLotId(latestSettled.id);
+      if (room.summary.status !== 'completed' && autoShowSquadsAfterLot) {
+        setShowAllSquadsModal(true);
+      }
+    } else {
+      prevSettledCountRef.current = settledLots.length;
+    }
+  }, [room, autoShowSquadsAfterLot]);
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -852,6 +891,13 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
 
   const upcomingLots = room.lots.filter((l, idx) => idx > room.currentLotIndex);
   const shortlistedUpcoming = room.lots.filter((l) => room.shortlistedPlayerIds.includes(l.playerId));
+  const totalSignedCount = room.lots.filter((l) => l.status === 'sold').length;
+  const lastConcludedLot = lastConcludedLotId
+    ? room.lots.find((l) => l.id === lastConcludedLotId) ?? null
+    : null;
+  const lastConcludedWinner = lastConcludedLot?.soldToFranchiseId
+    ? room.franchises.find((f) => f.id === lastConcludedLot.soldToFranchiseId) ?? null
+    : null;
 
   const handleSaveSolo = async () => {
     await saveSoloState();
@@ -1057,6 +1103,15 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
 
             <button
               type="button"
+              onClick={() => setShowAllSquadsModal(true)}
+              className="inline-flex items-center gap-1.5 border border-[#D4AF37]/70 bg-[#D4AF37]/10 hover:bg-[#D4AF37] hover:text-[#0B1B33] text-[#D4AF37] font-display-sans font-bold text-xs px-2.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>All Squads ({totalSignedCount})</span>
+            </button>
+
+            <button
+              type="button"
               onClick={toggleSound}
               aria-label={soundEnabled ? 'Mute auctioneer audio cues' : 'Enable auctioneer audio cues'}
               className="inline-flex items-center gap-1.5 border border-white/25 hover:border-[#D4AF37] text-white font-display-sans font-semibold text-xs px-2.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer"
@@ -1108,6 +1163,39 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
             notice={{ type: 'error', title: 'Bid Notice', message: actionError }}
             onDismiss={clearActionError}
           />
+        )}
+
+        {/* Last Completed Player Lot Strip */}
+        {lastConcludedLot && (
+          <div className="shrink-0 bg-white border border-[#0B1B33]/20 border-l-4 border-l-[#D4AF37] rounded px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 shrink-0 ${
+                  lastConcludedLot.status === 'sold'
+                    ? 'bg-[#16A34A]/15 text-[#15803D]'
+                    : 'bg-[#F59E0B]/15 text-[#B45309]'
+                }`}
+              >
+                {lastConcludedLot.status === 'sold' ? 'SOLD' : 'UNSOLD'}
+              </span>
+              <span className="font-display-sans font-bold text-[#0B1B33] truncate">
+                {lastConcludedLot.player.fullName}
+              </span>
+              <span className="text-[#475569] truncate">
+                {lastConcludedLot.status === 'sold' && lastConcludedWinner
+                  ? `→ ${lastConcludedWinner.franchiseName} for ${formatAuctionMoney(lastConcludedLot.soldPrice ?? lastConcludedLot.currentBid, currency)}`
+                  : '· Remained unsold'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAllSquadsModal(true)}
+              className="inline-flex items-center gap-1.5 bg-[#0B1B33] hover:bg-[#1E40AF] text-[#D4AF37] font-display-sans font-bold text-[11px] px-2.5 py-1 rounded cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Users className="w-3 h-3" aria-hidden="true" />
+              <span>View Every Team&apos;s Squad</span>
+            </button>
+          </div>
         )}
 
         {/* Mobile Quick Purse & Tab Bar (Hidden on lg+ and landscape phone) */}
@@ -1631,6 +1719,17 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
             onSave={(maxAmt) => void setAutoBid(currentLot.id, maxAmt)}
             onDisable={() => void setAutoBid(currentLot.id, null)}
             onClose={() => setShowAutoBidModal(false)}
+          />
+        )}
+
+        {showAllSquadsModal && (
+          <AllTeamSquadsModal
+            room={room}
+            myUserId={player.id}
+            concludedLot={lastConcludedLot}
+            autoShowAfterLot={autoShowSquadsAfterLot}
+            onToggleAutoShow={setAutoShowSquadsAfterLot}
+            onClose={() => setShowAllSquadsModal(false)}
           />
         )}
       </div>

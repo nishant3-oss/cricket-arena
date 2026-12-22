@@ -237,7 +237,7 @@ export class AuctionEngineManager {
     humanUser?: UserProfile;
     mode: AuctionMode;
   }): { franchises: AuctionFranchiseState[]; aiProfiles: Map<string, AiFranchiseProfile> } {
-    const count = Math.max(2, Math.min(8, params.franchiseCount));
+    const count = Math.max(2, Math.min(20, params.franchiseCount));
     const list: AuctionFranchiseState[] = [];
     const aiProfiles = new Map<string, AiFranchiseProfile>();
     let aiSeatCounter = 0;
@@ -775,6 +775,7 @@ export class AuctionEngineManager {
       customStartingPurse?: number;
       customMaxSquad?: number;
       customMaxOverseas?: number;
+      customFranchiseCount?: number;
       competitionMode?: CompetitionMode;
       onlineLeagueSeasonId?: string | null;
     },
@@ -804,6 +805,7 @@ export class AuctionEngineManager {
       customPurse: input.customStartingPurse,
       customMaxSquad: input.customMaxSquad,
       customMaxOverseas: input.customMaxOverseas,
+      customFranchiseCount: input.customFranchiseCount,
     });
 
     const players = this.loadPublishedPlayerPool(input.playerPoolRule ?? 'all');

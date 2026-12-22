@@ -1590,7 +1590,7 @@ class TournamentStore {
     const leagueCode = officialMatch?.code ?? previewMatch?.code ?? 'BBL';
     const leagueName = officialMatch?.name ?? previewMatch?.name ?? 'Big Bash League';
 
-    const teamCount = Math.max(2, Math.min(8, Math.round(input.teamCount ?? 4)));
+    const teamCount = Math.max(2, Math.min(20, Math.round(input.teamCount ?? 4)));
     const { team: humanTeam, usedPlayerIds } = this.buildHumanTeamEntry(user, 'Group A');
     const excluded = new Set([humanTeam.franchiseName.toLowerCase()]);
     const aiTeams = this.buildAiTeamEntries(
@@ -2172,7 +2172,7 @@ class TournamentStore {
     const league =
       GLOBAL_LEAGUES_PREVIEW.find((l) => l.code === (input.leagueCode || 'AUS')) ??
       GLOBAL_LEAGUES_PREVIEW[2];
-    const teamCount = Math.max(2, Math.min(8, Math.round(input.teamCount ?? 4)));
+    const teamCount = Math.max(2, Math.min(20, Math.round(input.teamCount ?? 4)));
     const usedIds = new Set<string>();
     const teams = this.buildAiTeamEntries(
       teamCount,

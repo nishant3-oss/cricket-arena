@@ -1405,6 +1405,12 @@ export function createApiApp(): express.Express {
         customStartingPurse: typeof body.customStartingPurse === 'number' ? body.customStartingPurse : undefined,
         customMaxSquad: typeof body.customMaxSquad === 'number' ? body.customMaxSquad : undefined,
         customMaxOverseas: typeof body.customMaxOverseas === 'number' ? body.customMaxOverseas : undefined,
+        customFranchiseCount:
+          typeof body.customFranchiseCount === 'number' && Number.isFinite(body.customFranchiseCount)
+            ? body.customFranchiseCount
+            : onlineLeagueStore.getLeague(
+                typeof body.leagueCode === 'string' && body.leagueCode ? body.leagueCode : 'IND',
+              )?.maxFranchises,
         customPlayerIds: Array.isArray(body.customPlayerIds) ? body.customPlayerIds : undefined,
         autoStart: body.autoStart !== false,
       });
@@ -1466,6 +1472,12 @@ export function createApiApp(): express.Express {
         customStartingPurse: typeof body.customStartingPurse === 'number' ? body.customStartingPurse : undefined,
         customMaxSquad: typeof body.customMaxSquad === 'number' ? body.customMaxSquad : undefined,
         customMaxOverseas: typeof body.customMaxOverseas === 'number' ? body.customMaxOverseas : undefined,
+        customFranchiseCount:
+          typeof body.customFranchiseCount === 'number' && Number.isFinite(body.customFranchiseCount)
+            ? body.customFranchiseCount
+            : onlineLeagueStore.getLeague(
+                typeof body.leagueCode === 'string' && body.leagueCode ? body.leagueCode : 'IPL',
+              )?.maxFranchises,
         competitionMode,
         onlineLeagueSeasonId: typeof body.onlineLeagueSeasonId === 'string' ? body.onlineLeagueSeasonId : null,
       });
@@ -3887,6 +3899,22 @@ export function createApiApp(): express.Express {
     (req: AuthedAdminRequest, res) => {
       try {
         const b = req.body ?? {};
+        if (b.maxFranchises !== undefined && req.admin!.roleSlug !== 'super_admin') {
+          res.status(403).json({
+            error: 'Only a Super Admin can change the number of competing teams in a league.',
+          });
+          return;
+        }
+        if (
+          b.maxFranchises !== undefined &&
+          (typeof b.maxFranchises !== 'number' ||
+            !Number.isFinite(b.maxFranchises) ||
+            b.maxFranchises < 2 ||
+            b.maxFranchises > 20)
+        ) {
+          res.status(400).json({ error: 'Competing teams count must be a number between 2 and 20.' });
+          return;
+        }
         const validStatuses: OnlineLeagueStatus[] = [
           'registration_open',
           'active',
@@ -3919,7 +3947,14 @@ export function createApiApp(): express.Express {
         );
         res.json({ league });
       } catch (err) {
-        res.status(404).json({ error: err instanceof Error ? err.message : 'League not found.' });
+        const msg = err instanceof Error ? err.message : 'League not found.';
+        if (msg === 'MAX_FRANCHISES_BELOW_REGISTERED') {
+          res.status(400).json({
+            error: 'Cannot set competing teams lower than the number of already registered owners.',
+          });
+          return;
+        }
+        res.status(404).json({ error: msg });
       }
     },
   );
@@ -4205,6 +4240,10 @@ async function startServer() {
   });
 }
 
-if (!process.env.VERCEL && !process.env.SKIP_SERVER_LISTEN) {
+const isDirectServerEntry =
+  typeof process.argv[1] === 'string' &&
+  /(?:^|[\\/])server\.(?:ts|js|mjs|cjs)$/.test(process.argv[1]);
+
+if (isDirectServerEntry && !process.env.VERCEL && !process.env.SKIP_SERVER_LISTEN) {
   startServer();
 }

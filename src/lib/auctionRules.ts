@@ -31,6 +31,14 @@ export const NEUTRAL_FRANCHISE_POOL: FranchiseSeedTemplate[] = [
   { code: 'CCAP', name: 'Coastal Capitals', city: 'Chennai', accentHex: '#2563EB' },
   { code: 'HMR', name: 'Highland Mariners', city: 'Auckland', accentHex: '#0F766E' },
   { code: 'CPN', name: 'Crown Pioneers', city: 'Manchester', accentHex: '#7C2D12' },
+  { code: 'DLR', name: 'Deccan Lancers', city: 'Hyderabad', accentHex: '#EA580C' },
+  { code: 'GRV', name: 'Gujarat Titans XI', city: 'Ahmedabad', accentHex: '#0E7490' },
+  { code: 'LGS', name: 'Lucknow Guardians', city: 'Lucknow', accentHex: '#0284C7' },
+  { code: 'RJR', name: 'Rajputana Royals', city: 'Jaipur', accentHex: '#BE185D' },
+  { code: 'PJK', name: 'Punjab Warriors', city: 'Chandigarh', accentHex: '#DC2626' },
+  { code: 'BGC', name: 'Bengal Challengers', city: 'Kolkata', accentHex: '#6D28D9' },
+  { code: 'DCR', name: 'Capital Daredevils', city: 'Delhi', accentHex: '#1D4ED8' },
+  { code: 'SGB', name: 'Southern Blazers', city: 'Bengaluru', accentHex: '#991B1B' },
 ];
 
 export const DEFAULT_BID_INCREMENT_TIERS: BidIncrementTier[] = [
@@ -221,7 +229,7 @@ export const LEAGUE_AUCTION_PRESETS: Record<string, LeaguePresetTemplate> = {
     defaultPurse: 12000000,
     minReservePerSlot: 200000,
     defaultOverseasCap: 8,
-    defaultFranchiseCount: 8,
+    defaultFranchiseCount: 10,
   },
   WPL: {
     leagueCode: 'WPL',
@@ -447,9 +455,9 @@ export function buildAuctionRules(params: {
 
   const formatDefaults =
     params.auctionFormat === 'mega'
-      ? { minSquad: 3, maxSquad: 8, purseFactor: 1.25, franchises: Math.min(8, Math.max(4, preset.defaultFranchiseCount)) }
+      ? { minSquad: 3, maxSquad: 8, purseFactor: 1.25, franchises: Math.min(20, Math.max(4, preset.defaultFranchiseCount)) }
       : params.auctionFormat === 'mini'
-        ? { minSquad: 2, maxSquad: 5, purseFactor: 0.85, franchises: 4 }
+        ? { minSquad: 2, maxSquad: 5, purseFactor: 0.85, franchises: Math.min(20, Math.max(4, preset.defaultFranchiseCount >= 10 ? preset.defaultFranchiseCount : 4)) }
         : { minSquad: 2, maxSquad: 6, purseFactor: 1.0, franchises: preset.defaultFranchiseCount };
 
   const startingPurse = Math.max(
@@ -472,7 +480,7 @@ export function buildAuctionRules(params: {
     minSquadSize,
     maxSquadSize,
     maxOverseas: Math.max(1, Math.min(maxSquadSize, params.customMaxOverseas ?? preset.defaultOverseasCap)),
-    franchiseCount: Math.max(2, Math.min(8, params.customFranchiseCount ?? formatDefaults.franchises)),
+    franchiseCount: Math.max(2, Math.min(20, params.customFranchiseCount ?? formatDefaults.franchises)),
     bidTimerSeconds: bidResponseSeconds || speed.bidTimerSeconds,
     antiSnipingSeconds,
     allowUnsoldReentry: params.allowUnsoldReentry ?? true,

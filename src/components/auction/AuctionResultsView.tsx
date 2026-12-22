@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Gavel,
   RotateCcw,
   Trophy,
@@ -15,6 +13,7 @@ import { formatAuctionMoney } from '../../lib/auctionRules.ts';
 import { apiRequest, ApiError } from '../../lib/api.ts';
 import { auctionSound } from '../../lib/auctionAudio.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { getFullSquadForFranchise } from './AllTeamSquadsModal.tsx';
 import type { AuctionRoomState, ChallengeAttemptRecord } from '../../types/domain.ts';
 
 type ResultsTab = 'summary' | 'squads' | 'ledger';
@@ -34,7 +33,7 @@ export function AuctionResultsView({
   const [claiming, setClaiming] = useState(false);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
   const [tab, setTab] = useState<ResultsTab>('summary');
-  const [squadPage, setSquadPage] = useState(1);
+  const [selectedSquadTeamId, setSelectedSquadTeamId] = useState<string>('all');
 
   const myFranchise = player
     ? room.franchises.find((f) => f.ownerUserId === player.id) ?? room.franchises[0]
@@ -45,12 +44,11 @@ export function AuctionResultsView({
   const topSignings = [...soldLots].sort((a, b) => (b.soldPrice ?? 0) - (a.soldPrice ?? 0)).slice(0, 8);
   const challengeAttempt = room.challengeEvaluation;
 
-  const squadsPerPage = 3;
-  const totalSquadPages = Math.max(1, Math.ceil(room.franchises.length / squadsPerPage));
-  const pagedFranchises = room.franchises.slice(
-    (squadPage - 1) * squadsPerPage,
-    squadPage * squadsPerPage,
-  );
+  const myFullSquad = myFranchise ? getFullSquadForFranchise(room, myFranchise) : [];
+  const visibleFranchises =
+    selectedSquadTeamId === 'all'
+      ? room.franchises
+      : room.franchises.filter((f) => f.id === selectedSquadTeamId);
 
   const handleClaim = async (attempt: ChallengeAttemptRecord) => {
     setClaiming(true);
@@ -239,18 +237,22 @@ export function AuctionResultsView({
           ) : (
             <EditorialCard className="p-4 flex-1 min-h-0 flex flex-col overflow-hidden">
               <h3 className="shrink-0 font-editorial text-base font-bold text-[#0B1B33] pb-2 border-b border-[#E2DDD3]">
-                Your Signed Roster ({myFranchise?.recentPurchases.length ?? 0})
+                Your Signed Roster ({myFullSquad.length})
               </h3>
               <div className="flex-1 min-h-0 overflow-y-auto hud-scroll divide-y divide-[#E2DDD3] text-xs">
-                {!myFranchise || myFranchise.recentPurchases.length === 0 ? (
+                {myFullSquad.length === 0 ? (
                   <p className="py-3 text-[#475569]">No players signed in this session.</p>
                 ) : (
-                  myFranchise.recentPurchases.map((p) => (
-                    <div key={p.playerId} className="py-2 flex items-center justify-between">
-                      <span className="font-display-sans font-semibold text-[#0B1B33]">
-                        {p.playerName} <span className="text-[#475569] font-normal">· {p.role}</span>
+                  myFullSquad.map((p) => (
+                    <div key={p.playerId} className="py-2 flex items-center justify-between gap-2">
+                      <span className="font-display-sans font-semibold text-[#0B1B33] truncate">
+                        {p.playerName}{' '}
+                        <span className="text-[#475569] font-normal">
+                          · {p.role}
+                          {p.overallRating > 0 ? ` · OVR ${p.overallRating}` : ''}
+                        </span>
                       </span>
-                      <span className="font-mono font-bold text-[#1E40AF] tabular-nums">
+                      <span className="font-mono font-bold text-[#1E40AF] tabular-nums shrink-0">
                         {formatAuctionMoney(p.price, room.rules.currency)}
                       </span>
                     </div>
@@ -264,67 +266,114 @@ export function AuctionResultsView({
 
       {tab === 'squads' && (
         <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-editorial text-base font-bold text-[#0B1B33]">
-              Franchise Squads &amp; Purse Summary
+              Every Team&apos;s Complete Squad ({room.franchises.length} Teams)
             </h3>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
               <button
                 type="button"
-                onClick={() => setSquadPage((p) => Math.max(1, p - 1))}
-                disabled={squadPage <= 1}
-                className="p-1.5 border border-[#CBD5E1] bg-white disabled:opacity-40 cursor-pointer"
+                onClick={() => setSelectedSquadTeamId('all')}
+                className={`px-2.5 py-1 border text-[11px] font-display-sans font-bold cursor-pointer whitespace-nowrap ${
+                  selectedSquadTeamId === 'all'
+                    ? 'bg-[#0B1B33] text-[#D4AF37] border-[#0B1B33]'
+                    : 'bg-white text-[#475569] border-[#CBD5E1] hover:border-[#0B1B33]'
+                }`}
               >
-                <ChevronLeft className="w-4 h-4" />
+                All ({room.franchises.length})
               </button>
-              <span className="font-mono text-xs text-[#475569] tabular-nums">
-                {squadPage}/{totalSquadPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSquadPage((p) => Math.min(totalSquadPages, p + 1))}
-                disabled={squadPage >= totalSquadPages}
-                className="p-1.5 border border-[#CBD5E1] bg-white disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              {room.franchises.map((f) => {
+                const active = selectedSquadTeamId === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setSelectedSquadTeamId(f.id)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 border text-[11px] font-display-sans font-semibold cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#0B1B33] text-white border-[#0B1B33]'
+                        : 'bg-white text-[#0B1B33] border-[#CBD5E1] hover:border-[#0B1B33]'
+                    }`}
+                  >
+                    <span className="w-2 h-2 shrink-0" style={{ backgroundColor: f.accentHex }} />
+                    <span>{f.franchiseName}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 [@media(max-height:500px)]:grid-cols-3 gap-3 overflow-y-auto hud-scroll">
-            {pagedFranchises.map((f) => {
+          <div
+            className={`flex-1 min-h-0 grid gap-3 overflow-y-auto hud-scroll pr-0.5 ${
+              visibleFranchises.length === 1
+                ? 'grid-cols-1 max-w-3xl'
+                : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+            }`}
+          >
+            {visibleFranchises.map((f) => {
               const isMine = player && f.ownerUserId === player.id;
+              const fullSquad = getFullSquadForFranchise(room, f);
+              const arCount =
+                (f.roleCounts['Batting All-rounder'] ?? 0) +
+                (f.roleCounts['Bowling All-rounder'] ?? 0);
+              const bowlCount =
+                (f.roleCounts['Fast Bowler'] ?? 0) + (f.roleCounts['Spin Bowler'] ?? 0);
+
               return (
                 <EditorialCard
                   key={f.id}
-                  className={`p-4 flex flex-col overflow-hidden ${isMine ? 'border-[#1E40AF] ring-1 ring-[#1E40AF]/20' : ''}`}
+                  className={`p-3.5 flex flex-col overflow-hidden ${isMine ? 'border-[#1E40AF] ring-1 ring-[#1E40AF]/20' : ''}`}
                 >
-                  <div className="shrink-0 flex items-start justify-between border-b border-[#E2DDD3] pb-2.5">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 inline-block shrink-0" style={{ backgroundColor: f.accentHex }} />
-                        <h4 className="font-editorial text-sm font-bold text-[#0B1B33] truncate">
-                          {f.franchiseName}
-                        </h4>
+                  <div className="shrink-0 border-b border-[#E2DDD3] pb-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 inline-block shrink-0" style={{ backgroundColor: f.accentHex }} />
+                          <h4 className="font-editorial text-sm font-bold text-[#0B1B33] truncate">
+                            {f.franchiseName}
+                          </h4>
+                        </div>
+                        <p className="text-[11px] text-[#475569] mt-0.5 truncate">
+                          {fullSquad.length}/{room.rules.maxSquadSize} signed ({f.overseasCount} OS)
+                        </p>
                       </div>
-                      <p className="text-[11px] text-[#475569] mt-0.5 truncate">
-                        {f.squadCount}/{room.rules.maxSquadSize} signed ({f.overseasCount} OS)
-                      </p>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono text-xs font-bold text-[#0B1B33] tabular-nums">
+                          {formatAuctionMoney(f.remainingPurse, room.rules.currency)}
+                        </p>
+                        <p className="font-mono text-[10px] text-[#475569] tabular-nums">
+                          Spent {formatAuctionMoney(f.totalSpent, room.rules.currency)}
+                        </p>
+                      </div>
                     </div>
-                    <p className="font-mono text-xs font-bold text-[#0B1B33] tabular-nums shrink-0">
-                      {formatAuctionMoney(f.remainingPurse, room.rules.currency)}
-                    </p>
+                    <div className="mt-1.5 flex items-center gap-2.5 text-[10px] font-mono text-[#475569] tabular-nums">
+                      <span>BAT {f.roleCounts['Batter'] ?? 0}</span>
+                      <span>WK {f.roleCounts['Wicketkeeper Batter'] ?? 0}</span>
+                      <span>AR {arCount}</span>
+                      <span>BOWL {bowlCount}</span>
+                    </div>
                   </div>
 
-                  <div className="flex-1 min-h-0 overflow-y-auto hud-scroll divide-y divide-[#E2DDD3]/70 text-xs mt-2">
-                    {f.recentPurchases.length === 0 ? (
+                  <div className="flex-1 min-h-0 overflow-y-auto hud-scroll divide-y divide-[#E2DDD3]/70 text-xs mt-1.5 max-h-64">
+                    {fullSquad.length === 0 ? (
                       <p className="py-2 text-[#475569]">No players acquired.</p>
                     ) : (
-                      f.recentPurchases.map((p) => (
+                      fullSquad.map((p) => (
                         <div key={p.playerId} className="py-1.5 flex items-center justify-between gap-2">
-                          <span className="font-display-sans font-semibold text-[#0B1B33] truncate">
-                            {p.playerName}
-                          </span>
+                          <div className="min-w-0">
+                            <p className="font-display-sans font-semibold text-[#0B1B33] truncate flex items-center gap-1">
+                              <span className="truncate">{p.playerName}</span>
+                              {p.isOverseas && (
+                                <span className="font-mono text-[9px] px-1 border border-[#B45309]/40 text-[#B45309] shrink-0">
+                                  OS
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[10px] text-[#475569] truncate">
+                              {p.role}
+                              {p.overallRating > 0 ? ` · OVR ${p.overallRating}` : ''}
+                            </p>
+                          </div>
                           <span className="font-mono font-semibold text-[#1E40AF] tabular-nums shrink-0">
                             {formatAuctionMoney(p.price, room.rules.currency)}
                           </span>
