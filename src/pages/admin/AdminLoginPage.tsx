@@ -12,7 +12,7 @@ import {
 import type { AuthAdminStatus } from '../../types/domain.ts';
 
 export function AdminLoginPage() {
-  const { admin, getAdminStatus, claimSuperAdmin, loginAdmin } = useAuth();
+  const { admin, adminSessionNotice, clearAdminSessionNotice, getAdminStatus, claimSuperAdmin, loginAdmin } = useAuth();
   const { navigate } = useRouter();
   const [status, setStatus] = useState<AuthAdminStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -23,6 +23,13 @@ export function AdminLoginPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
+
+  useEffect(() => {
+    if (adminSessionNotice) {
+      setNotice({ type: 'warning', message: adminSessionNotice });
+      clearAdminSessionNotice();
+    }
+  }, [adminSessionNotice, clearAdminSessionNotice]);
 
   useEffect(() => {
     if (admin) {
@@ -225,7 +232,11 @@ export function AdminLoginPage() {
             {status?.envPasscodeConfigured && (
               <div className="mb-5 border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs text-slate-200 flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" aria-hidden="true" />
-                <span>Server environment passcode verification is active for Super Admin login.</span>
+                <span>
+                  {status.lockedEmailConfigured
+                    ? 'Locked Super Admin environment verification is active.'
+                    : 'Server environment passcode verification is active for Super Admin login.'}
+                </span>
               </div>
             )}
 

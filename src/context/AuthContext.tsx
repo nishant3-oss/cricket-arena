@@ -7,6 +7,8 @@ interface AuthContextValue {
   playerLoading: boolean;
   admin: AdminUser | null;
   adminLoading: boolean;
+  adminSessionNotice: string | null;
+  clearAdminSessionNotice: () => void;
   persistenceMode: 'supabase' | 'development';
   publicSettings: Record<string, boolean | number | string>;
   refreshPlayerSession: () => Promise<UserProfile | null>;
@@ -50,8 +52,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [playerLoading, setPlayerLoading] = useState(true);
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [adminLoading, setAdminLoading] = useState(true);
+  const [adminSessionNotice, setAdminSessionNotice] = useState<string | null>(null);
   const [persistenceMode, setPersistenceMode] = useState<'supabase' | 'development'>('development');
   const [publicSettings, setPublicSettings] = useState<Record<string, boolean | number | string>>({});
+
+  const clearAdminSessionNotice = useCallback(() => {
+    setAdminSessionNotice(null);
+  }, []);
 
   const refreshPlayerSession = useCallback(async (): Promise<UserProfile | null> => {
     try {
@@ -94,6 +101,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshPlayerSession();
     void refreshAdminSession();
   }, [refreshPlayerSession, refreshAdminSession]);
+
+  useEffect(() => {
+    const handleAdminUnauthorized = () => {
+      setAdmin(null);
+      setAdminSessionNotice(
+        'Your administrator session expired. Please sign in again to continue.',
+      );
+    };
+    window.addEventListener('caa:admin-unauthorized', handleAdminUnauthorized);
+    return () => {
+      window.removeEventListener('caa:admin-unauthorized', handleAdminUnauthorized);
+    };
+  }, []);
 
   const loginPlayer = useCallback(async (email: string, password: string) => {
     const res = await apiRequest<{ user: UserProfile; persistenceMode: 'supabase' | 'development' }>(
@@ -164,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: payload,
       });
       setAdmin(res.admin);
+      setAdminSessionNotice(null);
       return res.admin;
     },
     [],
@@ -175,12 +196,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: { email, password },
     });
     setAdmin(res.admin);
+    setAdminSessionNotice(null);
     return res.admin;
   }, []);
 
   const logoutAdmin = useCallback(async () => {
     await apiRequest<{ ok: boolean }>('/api/admin/auth/logout', { method: 'POST' });
     setAdmin(null);
+    setAdminSessionNotice(null);
   }, []);
 
   return (
@@ -190,6 +213,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         playerLoading,
         admin,
         adminLoading,
+        adminSessionNotice,
+        clearAdminSessionNotice,
         persistenceMode,
         publicSettings,
         refreshPlayerSession,

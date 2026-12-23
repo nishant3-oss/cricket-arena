@@ -156,6 +156,7 @@ export interface AuthAdminStatus {
   initialized: boolean;
   requiresFirstRunClaim: boolean;
   envPasscodeConfigured: boolean;
+  lockedEmailConfigured?: boolean;
   persistenceMode: 'supabase' | 'development';
 }
 

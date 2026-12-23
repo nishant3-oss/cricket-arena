@@ -102,6 +102,19 @@ export async function apiRequest<T>(
           : TRANSIENT_GATEWAY_STATUSES.has(response.status)
             ? `The arena server is temporarily warming up or restarting (${response.status}). Please wait a few seconds and try again.`
             : `Request failed with status ${response.status}`;
+
+      if (
+        response.status === 401 &&
+        typeof window !== 'undefined' &&
+        url.startsWith('/api/admin/') &&
+        !url.startsWith('/api/admin/auth/login') &&
+        !url.startsWith('/api/admin/auth/claim-super-admin') &&
+        !url.startsWith('/api/admin/auth/status') &&
+        !url.startsWith('/api/admin/auth/session')
+      ) {
+        window.dispatchEvent(new CustomEvent('caa:admin-unauthorized', { detail: { message } }));
+      }
+
       throw new ApiError(message, response.status);
     }
 

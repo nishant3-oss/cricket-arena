@@ -1026,8 +1026,100 @@ function evaluateChallengeObjectives(challenge, franchise, purchasedPlayers) {
   };
 }
 
+// server/supabaseClient.ts
+function getSupabaseConfig() {
+  const rawUrl = process.env.SUPABASE_URL?.trim();
+  const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!rawUrl || !rawKey) return null;
+  return {
+    url: rawUrl.replace(/\/+$/, ""),
+    serviceRoleKey: rawKey
+  };
+}
+function isSupabaseConfigured() {
+  return getSupabaseConfig() !== null;
+}
+async function supabaseRest(pathAndQuery, options) {
+  const cfg = getSupabaseConfig();
+  if (!cfg) {
+    throw new Error("SUPABASE_NOT_CONFIGURED");
+  }
+  const endpoint = `${cfg.url}/rest/v1/${pathAndQuery.replace(/^\/+/, "")}`;
+  const headers = {
+    apikey: cfg.serviceRoleKey,
+    Authorization: `Bearer ${cfg.serviceRoleKey}`,
+    Accept: "application/json",
+    ...options?.body !== void 0 ? { "Content-Type": "application/json" } : {},
+    ...options?.prefer ? { Prefer: options.prefer } : {},
+    ...options?.headers ?? {}
+  };
+  const res = await fetch(endpoint, {
+    method: options?.method ?? "GET",
+    headers,
+    body: options?.body !== void 0 ? JSON.stringify(options.body) : void 0
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Supabase REST ${res.status} on ${pathAndQuery}: ${errText || res.statusText}`);
+  }
+  if (res.status === 204) {
+    return void 0;
+  }
+  const text = await res.text();
+  if (!text) {
+    return void 0;
+  }
+  return JSON.parse(text);
+}
+async function supabaseFetchAll(table, select = "*", pageSize = 1e3) {
+  const results = [];
+  let offset = 0;
+  while (true) {
+    const end = offset + pageSize - 1;
+    const batch = await supabaseRest(
+      `${encodeURIComponent(table)}?select=${encodeURIComponent(select)}`,
+      {
+        method: "GET",
+        headers: {
+          Range: `${offset}-${end}`,
+          "Range-Unit": "items"
+        }
+      }
+    );
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    results.push(...batch);
+    if (batch.length < pageSize) break;
+    offset += pageSize;
+  }
+  return results;
+}
+async function supabaseUpsertBatched(table, rows, onConflict, batchSize = 100) {
+  if (rows.length === 0) return;
+  for (let i = 0; i < rows.length; i += batchSize) {
+    const chunk = rows.slice(i, i + batchSize);
+    await supabaseRest(
+      `${encodeURIComponent(table)}?on_conflict=${encodeURIComponent(onConflict)}`,
+      {
+        method: "POST",
+        prefer: "resolution=merge-duplicates,return=minimal",
+        body: chunk
+      }
+    );
+  }
+}
+async function supabaseDeleteById(table, idColumn, id) {
+  await supabaseRest(
+    `${encodeURIComponent(table)}?${encodeURIComponent(idColumn)}=eq.${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      prefer: "return=minimal"
+    }
+  );
+}
+
 // server/playerStore.ts
 var UPLOAD_ROOT = process.env.VERCEL ? path.join("/tmp", "uploads", "player-photos") : path.resolve("uploads", "player-photos");
+var LOCAL_STORE_FILE = process.env.VERCEL ? path.join("/tmp", "caa-player-store.json") : path.resolve("data", "player-store.json");
 var PlayerDatabaseStore = class {
   constructor() {
     this.players = /* @__PURE__ */ new Map();
@@ -1042,7 +1134,447 @@ var PlayerDatabaseStore = class {
       updatedByEmail: null,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    this.seedDemoStarterRoster();
+    this.lastHydratedAt = 0;
+    this.hydrationPromise = null;
+    this.lastSupabaseError = null;
+    this.hasLoadedSupabaseRows = false;
+    if (!this.tryLoadFromLocalFile()) {
+      this.seedDemoStarterRoster();
+    }
+  }
+  getLastPersistenceError() {
+    return this.lastSupabaseError;
+  }
+  recalcSequenceCounter() {
+    let maxSeq = 1e3;
+    for (const p of this.players.values()) {
+      const m = /^CAA-(\d+)$/.exec(p.playerCode || "");
+      if (m) {
+        const n = Number(m[1]);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+    this.sequenceCounter = Math.max(this.sequenceCounter, maxSeq);
+  }
+  tryLoadFromLocalFile() {
+    if (isSupabaseConfigured()) return false;
+    try {
+      if (!fs.existsSync(LOCAL_STORE_FILE)) return false;
+      const raw = fs.readFileSync(LOCAL_STORE_FILE, "utf8");
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.players) || parsed.players.length === 0) return false;
+      this.players.clear();
+      for (const p of parsed.players) {
+        if (p && p.id) this.players.set(p.id, p);
+      }
+      if (Array.isArray(parsed.importJobs)) {
+        this.importJobs = parsed.importJobs;
+      }
+      if (typeof parsed.sequenceCounter === "number" && parsed.sequenceCounter > this.sequenceCounter) {
+        this.sequenceCounter = parsed.sequenceCounter;
+      }
+      this.recalcSequenceCounter();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  saveToLocalFile() {
+    try {
+      const dir = path.dirname(LOCAL_STORE_FILE);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const tmpPath = `${LOCAL_STORE_FILE}.tmp`;
+      const payload = JSON.stringify({
+        players: Array.from(this.players.values()),
+        importJobs: this.importJobs.slice(0, 50),
+        sequenceCounter: this.sequenceCounter,
+        savedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      fs.writeFileSync(tmpPath, payload, "utf8");
+      fs.renameSync(tmpPath, LOCAL_STORE_FILE);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  toSupabasePlayerRow(p) {
+    return {
+      id: p.id,
+      player_code: p.playerCode,
+      full_name: p.fullName,
+      display_name: p.displayName,
+      photo_url: p.photoUrl ?? null,
+      date_of_birth: p.dateOfBirth,
+      nationality: p.nationality,
+      country_of_origin: p.countryOfOrigin,
+      primary_role: p.primaryRole,
+      secondary_role: p.secondaryRole ?? null,
+      batting_hand: p.battingHand,
+      bowling_arm: p.bowlingArm,
+      bowling_style: p.bowlingStyle || "None",
+      description: p.description ?? "",
+      biography: p.biography ?? "",
+      is_active: Boolean(p.isActive),
+      publication_status: p.publicationStatus,
+      is_demo_sample: Boolean(p.isDemoSample),
+      admin_notes: p.adminNotes ?? "",
+      rating_version: p.ratings.ratingVersion || "v1.0",
+      overall_rating: p.ratings.overallRating,
+      batting_rating: p.ratings.battingRating,
+      bowling_rating: p.ratings.bowlingRating,
+      fielding_rating: p.ratings.fieldingRating,
+      fitness_rating: p.ratings.fitnessRating,
+      published_at: p.publishedAt ?? null,
+      created_at: p.createdAt,
+      updated_at: p.updatedAt
+    };
+  }
+  toSupabaseAttributesRow(p) {
+    const a = p.attributes;
+    return {
+      player_id: p.id,
+      batting_skill: a.battingSkill,
+      power_hitting: a.powerHitting,
+      batting_consistency: a.battingConsistency,
+      timing: a.timing,
+      against_pace: a.againstPace,
+      against_spin: a.againstSpin,
+      finishing_ability: a.finishingAbility,
+      running_between_wickets: a.runningBetweenWickets,
+      bowling_skill: a.bowlingSkill,
+      pace_or_spin_quality: a.paceOrSpinQuality,
+      bowling_accuracy: a.bowlingAccuracy,
+      swing: a.swing,
+      seam: a.seam,
+      variations: a.variations,
+      yorker_ability: a.yorkerAbility,
+      death_bowling: a.deathBowling,
+      powerplay_bowling: a.powerplayBowling,
+      economy_control: a.economyControl,
+      wicket_taking_ability: a.wicketTakingAbility,
+      fielding_skill: a.fieldingSkill,
+      catching: a.catching,
+      ground_fielding: a.groundFielding,
+      throwing_accuracy: a.throwingAccuracy,
+      wicketkeeping_skill: a.wicketkeepingSkill,
+      fitness: a.fitness,
+      stamina: a.stamina,
+      experience: a.experience,
+      pressure_handling: a.pressureHandling,
+      leadership: a.leadership
+    };
+  }
+  toSupabaseMarketRow(p) {
+    const m = p.market;
+    return {
+      player_id: p.id,
+      base_price_amount: m.basePriceAmount,
+      base_price_currency: (m.basePriceCurrency || "USD").toUpperCase(),
+      estimated_market_value: m.estimatedMarketValue,
+      reserve_price: m.reservePrice ?? null,
+      expected_auction_demand: m.expectedAuctionDemand,
+      player_tier: m.playerTier,
+      auction_available: Boolean(p.publicationStatus === "published" && m.auctionAvailable),
+      preferred_formats: Array.isArray(m.preferredFormats) && m.preferredFormats.length > 0 ? m.preferredFormats : ["T20"],
+      overseas_classification: m.overseasClassification,
+      contract_eligibility_note: m.contractEligibilityNote ?? ""
+    };
+  }
+  toSupabaseFormRow(p) {
+    const f = p.form;
+    return {
+      player_id: p.id,
+      current_form: f.currentForm,
+      recent_performance: f.recentPerformance,
+      potential: f.potential,
+      injury_risk: f.injuryRisk,
+      fitness_condition: f.fitnessCondition,
+      age_category: f.ageCategory,
+      experience_level: f.experienceLevel,
+      development_trajectory: f.developmentTrajectory,
+      career_matches: f.careerMatches,
+      career_runs: f.careerRuns,
+      career_wickets: f.careerWickets,
+      career_strike_rate: f.careerStrikeRate,
+      career_economy: f.careerEconomy
+    };
+  }
+  async ensureHydrated(force = false) {
+    if (!isSupabaseConfigured()) return;
+    const ttlMs = 3e4;
+    if (!force && this.lastHydratedAt > 0 && Date.now() - this.lastHydratedAt < ttlMs) {
+      return;
+    }
+    if (this.hydrationPromise) {
+      return this.hydrationPromise;
+    }
+    this.hydrationPromise = (async () => {
+      try {
+        const [playerRows, attrRows, marketRows, formRows, jobRows] = await Promise.all([
+          supabaseFetchAll("players", "*"),
+          supabaseFetchAll("player_attributes", "*"),
+          supabaseFetchAll("player_market_profiles", "*"),
+          supabaseFetchAll("player_form_profiles", "*"),
+          supabaseFetchAll("player_import_jobs", "*").catch(() => [])
+        ]);
+        this.lastSupabaseError = null;
+        this.lastHydratedAt = Date.now();
+        if (playerRows.length > 0 || this.hasLoadedSupabaseRows) {
+          this.hasLoadedSupabaseRows = playerRows.length > 0 || this.hasLoadedSupabaseRows;
+          const attrsById = new Map(attrRows.map((r) => [String(r.player_id), r]));
+          const marketById = new Map(marketRows.map((r) => [String(r.player_id), r]));
+          const formById = new Map(formRows.map((r) => [String(r.player_id), r]));
+          this.players.clear();
+          for (const row of playerRows) {
+            const id = String(row.id);
+            const a = attrsById.get(id) ?? {};
+            const m = marketById.get(id) ?? {};
+            const f = formById.get(id) ?? {};
+            const dob = String(row.date_of_birth ?? "1998-01-01").slice(0, 10);
+            const role = row.primary_role || "Batter";
+            const attributes = normalizeAttributes(
+              {
+                battingSkill: Number(a.batting_skill),
+                powerHitting: Number(a.power_hitting),
+                battingConsistency: Number(a.batting_consistency),
+                timing: Number(a.timing),
+                againstPace: Number(a.against_pace),
+                againstSpin: Number(a.against_spin),
+                finishingAbility: Number(a.finishing_ability),
+                runningBetweenWickets: Number(a.running_between_wickets),
+                bowlingSkill: Number(a.bowling_skill),
+                paceOrSpinQuality: Number(a.pace_or_spin_quality),
+                bowlingAccuracy: Number(a.bowling_accuracy),
+                swing: Number(a.swing),
+                seam: Number(a.seam),
+                variations: Number(a.variations),
+                yorkerAbility: Number(a.yorker_ability),
+                deathBowling: Number(a.death_bowling),
+                powerplayBowling: Number(a.powerplay_bowling),
+                economyControl: Number(a.economy_control),
+                wicketTakingAbility: Number(a.wicket_taking_ability),
+                fieldingSkill: Number(a.fielding_skill),
+                catching: Number(a.catching),
+                groundFielding: Number(a.ground_fielding),
+                throwingAccuracy: Number(a.throwing_accuracy),
+                wicketkeepingSkill: Number(a.wicketkeeping_skill),
+                fitness: Number(a.fitness),
+                stamina: Number(a.stamina),
+                experience: Number(a.experience),
+                pressureHandling: Number(a.pressure_handling),
+                leadership: Number(a.leadership)
+              },
+              role
+            );
+            const age = calculateAge(dob);
+            const computed = calculatePlayerRatings(role, attributes, this.ratingConfig);
+            const record = {
+              id,
+              playerCode: String(row.player_code ?? `CAA-${id.slice(0, 4).toUpperCase()}`),
+              fullName: String(row.full_name ?? ""),
+              displayName: String(row.display_name ?? row.full_name ?? ""),
+              photoUrl: row.photo_url ? String(row.photo_url) : null,
+              dateOfBirth: dob,
+              age,
+              nationality: String(row.nationality ?? "India"),
+              countryOfOrigin: String(row.country_of_origin ?? row.nationality ?? "India"),
+              primaryRole: role,
+              secondaryRole: row.secondary_role ? String(row.secondary_role) : null,
+              battingHand: row.batting_hand || "Right-handed",
+              bowlingArm: row.bowling_arm || "None",
+              bowlingStyle: String(row.bowling_style ?? "None"),
+              description: String(row.description ?? ""),
+              biography: String(row.biography ?? ""),
+              isActive: Boolean(row.is_active ?? true),
+              publicationStatus: row.publication_status || "draft",
+              isDemoSample: Boolean(row.is_demo_sample ?? false),
+              adminNotes: String(row.admin_notes ?? ""),
+              ratings: {
+                overallRating: Number.isFinite(Number(row.overall_rating)) && Number(row.overall_rating) > 0 ? Number(row.overall_rating) : computed.overallRating,
+                battingRating: Number.isFinite(Number(row.batting_rating)) ? Number(row.batting_rating) : computed.battingRating,
+                bowlingRating: Number.isFinite(Number(row.bowling_rating)) ? Number(row.bowling_rating) : computed.bowlingRating,
+                fieldingRating: Number.isFinite(Number(row.fielding_rating)) ? Number(row.fielding_rating) : computed.fieldingRating,
+                fitnessRating: Number.isFinite(Number(row.fitness_rating)) ? Number(row.fitness_rating) : computed.fitnessRating,
+                ratingVersion: String(row.rating_version ?? computed.ratingVersion),
+                warnings: computed.warnings
+              },
+              attributes,
+              market: {
+                basePriceAmount: Number(m.base_price_amount ?? 2e5),
+                basePriceCurrency: String(m.base_price_currency ?? "USD"),
+                estimatedMarketValue: Number(m.estimated_market_value ?? m.base_price_amount ?? 4e5),
+                reservePrice: m.reserve_price !== null && m.reserve_price !== void 0 ? Number(m.reserve_price) : null,
+                expectedAuctionDemand: m.expected_auction_demand || "Moderate",
+                playerTier: m.player_tier || "Standard",
+                auctionAvailable: Boolean(m.auction_available ?? false),
+                preferredFormats: Array.isArray(m.preferred_formats) ? m.preferred_formats : ["T20"],
+                overseasClassification: m.overseas_classification || "Domestic",
+                contractEligibilityNote: String(m.contract_eligibility_note ?? "")
+              },
+              form: {
+                currentForm: Number(f.current_form ?? 60),
+                recentPerformance: Number(f.recent_performance ?? 60),
+                potential: Number(f.potential ?? 70),
+                injuryRisk: f.injury_risk || "Low",
+                fitnessCondition: f.fitness_condition || "Match Fit",
+                ageCategory: String(f.age_category ?? computeAgeCategory(age)),
+                experienceLevel: String(f.experience_level ?? "Franchise Regular"),
+                developmentTrajectory: String(f.development_trajectory ?? "Steady"),
+                careerMatches: Number(f.career_matches ?? 0),
+                careerRuns: Number(f.career_runs ?? 0),
+                careerWickets: Number(f.career_wickets ?? 0),
+                careerStrikeRate: Number(f.career_strike_rate ?? 0),
+                careerEconomy: Number(f.career_economy ?? 0)
+              },
+              eligibleLeagues: ["AUS", "IND", "IPL"],
+              seasonOverrides: [],
+              createdByEmail: null,
+              updatedByEmail: null,
+              publishedAt: row.published_at ? String(row.published_at) : null,
+              createdAt: String(row.created_at ?? (/* @__PURE__ */ new Date()).toISOString()),
+              updatedAt: String(row.updated_at ?? (/* @__PURE__ */ new Date()).toISOString())
+            };
+            this.players.set(id, record);
+          }
+          this.recalcSequenceCounter();
+        }
+        if (jobRows.length > 0) {
+          this.importJobs = jobRows.map((j) => ({
+            id: String(j.id),
+            actorEmail: String(j.actor_email ?? "admin@local"),
+            batchId: j.batch_id ? String(j.batch_id) : null,
+            fileName: String(j.file_name ?? "import.csv"),
+            totalRows: Number(j.total_rows ?? 0),
+            createdCount: Number(j.created_count ?? 0),
+            duplicateCount: Number(j.duplicate_count ?? 0),
+            errorCount: Number(j.error_count ?? 0),
+            createdAt: String(j.created_at ?? (/* @__PURE__ */ new Date()).toISOString())
+          })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        }
+      } catch (err) {
+        this.lastSupabaseError = err instanceof Error ? err.message : String(err);
+        console.error("[playerStore] Supabase hydration failed:", this.lastSupabaseError);
+      } finally {
+        this.hydrationPromise = null;
+      }
+    })();
+    return this.hydrationPromise;
+  }
+  async syncPlayersToSupabase(players, job) {
+    if (!isSupabaseConfigured()) {
+      const savedLocal = this.saveToLocalFile();
+      return {
+        mode: savedLocal ? "local-file" : "memory",
+        saved: savedLocal,
+        count: players.length,
+        error: "Supabase environment variables (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not configured on this server."
+      };
+    }
+    try {
+      if (players.length > 0) {
+        await supabaseUpsertBatched(
+          "players",
+          players.map((p) => this.toSupabasePlayerRow(p)),
+          "id",
+          100
+        );
+        await Promise.all([
+          supabaseUpsertBatched(
+            "player_attributes",
+            players.map((p) => this.toSupabaseAttributesRow(p)),
+            "player_id",
+            100
+          ),
+          supabaseUpsertBatched(
+            "player_market_profiles",
+            players.map((p) => this.toSupabaseMarketRow(p)),
+            "player_id",
+            100
+          ),
+          supabaseUpsertBatched(
+            "player_form_profiles",
+            players.map((p) => this.toSupabaseFormRow(p)),
+            "player_id",
+            100
+          )
+        ]);
+      }
+      if (job) {
+        await supabaseRest("player_import_jobs", {
+          method: "POST",
+          prefer: "return=minimal",
+          body: {
+            id: job.id,
+            actor_email: job.actorEmail,
+            batch_id: null,
+            file_name: job.fileName,
+            total_rows: job.totalRows,
+            created_count: job.createdCount,
+            duplicate_count: job.duplicateCount,
+            error_count: job.errorCount,
+            status: job.errorCount > 0 && job.createdCount === 0 ? "failed" : "completed",
+            created_at: job.createdAt
+          }
+        }).catch((err) => {
+          console.warn("[playerStore] Warning saving player_import_jobs row:", err);
+        });
+      }
+      this.hasLoadedSupabaseRows = true;
+      this.lastHydratedAt = Date.now();
+      this.lastSupabaseError = null;
+      return {
+        mode: "supabase",
+        saved: true,
+        count: players.length
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.lastSupabaseError = message;
+      console.error("[playerStore] Supabase sync failed:", message);
+      return {
+        mode: "supabase",
+        saved: false,
+        count: 0,
+        error: message
+      };
+    }
+  }
+  async deletePlayerFromSupabase(id) {
+    if (!isSupabaseConfigured()) {
+      const savedLocal = this.saveToLocalFile();
+      return {
+        mode: savedLocal ? "local-file" : "memory",
+        saved: savedLocal,
+        count: 1
+      };
+    }
+    try {
+      await supabaseDeleteById("players", "id", id);
+      this.lastHydratedAt = Date.now();
+      this.lastSupabaseError = null;
+      return { mode: "supabase", saved: true, count: 1 };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.lastSupabaseError = message;
+      console.error("[playerStore] Supabase delete failed:", message);
+      return { mode: "supabase", saved: false, count: 0, error: message };
+    }
+  }
+  getPlayersByIds(ids) {
+    const out = [];
+    for (const id of ids) {
+      const p = this.players.get(id);
+      if (p) out.push(p);
+    }
+    return out;
+  }
+  getAllPlayers() {
+    return Array.from(this.players.values());
+  }
+  hasSupabaseRows() {
+    return this.hasLoadedSupabaseRows;
   }
   nextPlayerCode() {
     this.sequenceCounter += 1;
@@ -7204,6 +7736,17 @@ function getPersistenceMode() {
 function isEnvAdminPasscodeConfigured() {
   return Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
 }
+function getConfiguredSuperAdminEmail() {
+  const raw = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  return raw && raw.includes("@") ? raw : null;
+}
+function getConfiguredSuperAdminName() {
+  const raw = process.env.SUPER_ADMIN_NAME?.trim();
+  return raw && raw.length >= 2 ? raw.slice(0, 80) : "Super Administrator";
+}
+function isSuperAdminEmailLocked() {
+  return getConfiguredSuperAdminEmail() !== null;
+}
 var ADMIN_PERMISSIONS = [
   { id: "perm-dash", code: "dashboard.read", category: "Overview", label: "View Admin Dashboard", description: "Access platform KPIs and activity summaries." },
   { id: "perm-ana", code: "analytics.read", category: "Overview", label: "View Analytics", description: "Access cohort, economy, and engagement reporting." },
@@ -7651,6 +8194,10 @@ var ArenaDataStore = class {
   }
   provisionAdmin(actor, input) {
     const email = input.email.trim().toLowerCase();
+    const lockedEmail = getConfiguredSuperAdminEmail();
+    if (lockedEmail && email === lockedEmail) {
+      throw new Error("ADMIN_EMAIL_LOCKED");
+    }
     if (this.findAdminByEmail(email)) {
       throw new Error("ADMIN_EMAIL_EXISTS");
     }
@@ -7683,14 +8230,19 @@ var ArenaDataStore = class {
   authenticateAdmin(email, password) {
     const normalizedEmail = email.trim().toLowerCase();
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const lockedEmail = getConfiguredSuperAdminEmail();
+    const lockedName = getConfiguredSuperAdminName();
     if (envPasscode && safeCompareSecret(password, envPasscode)) {
+      if (lockedEmail && normalizedEmail !== lockedEmail) {
+        return null;
+      }
       let existing = this.findAdminByEmail(normalizedEmail);
       const now = (/* @__PURE__ */ new Date()).toISOString();
       if (!existing) {
         existing = {
           id: crypto7.randomUUID(),
           email: normalizedEmail,
-          fullName: "Super Administrator",
+          fullName: lockedName,
           roleSlug: "super_admin",
           passwordHash: hashPassword(envPasscode),
           isActive: true,
@@ -7699,7 +8251,11 @@ var ArenaDataStore = class {
         };
         this.admins.set(existing.id, existing);
       } else {
-        if (!existing.isActive) {
+        if (lockedEmail && normalizedEmail === lockedEmail) {
+          existing.roleSlug = "super_admin";
+          existing.isActive = true;
+          existing.fullName = lockedName;
+        } else if (!existing.isActive) {
           throw new Error("ADMIN_DISABLED");
         }
         existing.lastLoginAt = now;
@@ -7827,11 +8383,18 @@ var ArenaDataStore = class {
         }
         return payload.sub;
       }
+      const lockedEmail = getConfiguredSuperAdminEmail();
       const existingAdmin = this.admins.get(payload.sub);
       if (existingAdmin) {
-        if (!existingAdmin.isActive) return null;
+        if (lockedEmail && existingAdmin.email.toLowerCase() === lockedEmail) {
+          existingAdmin.roleSlug = "super_admin";
+          existingAdmin.isActive = true;
+        } else if (!existingAdmin.isActive) {
+          return null;
+        }
       } else {
-        const role = payload.roleSlug ? this.getRoleBySlug(payload.roleSlug) : void 0;
+        const isLockedSuper = Boolean(lockedEmail && payload.email.trim().toLowerCase() === lockedEmail);
+        const role = isLockedSuper ? this.getRoleBySlug("super_admin") : payload.roleSlug ? this.getRoleBySlug(payload.roleSlug) : void 0;
         if (!role) return null;
         const now = (/* @__PURE__ */ new Date()).toISOString();
         this.admins.set(payload.sub, {
@@ -18430,10 +18993,12 @@ function createApiApp() {
   app2.get("/api/admin/auth/status", (_req, res) => {
     const initialized = arenaStore.hasAnyAdmin();
     const envPasscodeConfigured = isEnvAdminPasscodeConfigured();
+    const lockedEmailConfigured = isSuperAdminEmailLocked();
     res.json({
       initialized,
       requiresFirstRunClaim: !initialized && !envPasscodeConfigured,
       envPasscodeConfigured,
+      lockedEmailConfigured,
       persistenceMode: getPersistenceMode()
     });
   });
@@ -18644,6 +19209,10 @@ function createApiApp() {
         const created = arenaStore.provisionAdmin(req.admin, { email, fullName, password, roleSlug });
         res.status(201).json({ admin: created });
       } catch (err) {
+        if (err instanceof Error && err.message === "ADMIN_EMAIL_LOCKED") {
+          res.status(403).json({ error: "This email is reserved for the locked Super Admin profile." });
+          return;
+        }
         if (err instanceof Error && err.message === "ADMIN_EMAIL_EXISTS") {
           res.status(409).json({ error: "An administrator with this email already exists." });
           return;
@@ -18742,7 +19311,8 @@ function createApiApp() {
     "/api/admin/players/import/preview",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const { csvText, columnMapping } = req.body ?? {};
       if (typeof csvText !== "string" || csvText.trim().length === 0) {
         res.status(400).json({ error: "CSV content is required." });
@@ -18756,12 +19326,14 @@ function createApiApp() {
     "/api/admin/players/import/commit",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const { fileName, csvText, columnMapping, batchId } = req.body ?? {};
       if (typeof csvText !== "string" || csvText.trim().length === 0) {
         res.status(400).json({ error: "CSV content is required." });
         return;
       }
+      const wasEmpty = !playerStore.hasSupabaseRows();
       const result = playerStore.commitCsvImport(
         typeof fileName === "string" && fileName.trim() ? fileName.trim() : "players_import.csv",
         csvText,
@@ -18769,6 +19341,8 @@ function createApiApp() {
         typeof batchId === "string" && batchId ? batchId : null,
         req.admin
       );
+      const playersToSync = wasEmpty ? playerStore.getAllPlayers() : playerStore.getPlayersByIds(result.createdIds);
+      const persistence = await playerStore.syncPlayersToSupabase(playersToSync, result.job);
       arenaStore.recordAudit({
         actorAdminId: req.admin.id,
         actorEmail: req.admin.email,
@@ -18776,22 +19350,25 @@ function createApiApp() {
         action: "PLAYERS_CSV_IMPORTED",
         targetType: "player_import_job",
         targetId: result.job.id,
-        severity: "info",
-        summary: `Imported ${result.job.createdCount} draft players from ${result.job.fileName} (${result.job.duplicateCount} duplicates, ${result.job.errorCount} errors).`,
+        severity: persistence.saved ? "info" : "warning",
+        summary: `Imported ${result.job.createdCount} draft players from ${result.job.fileName} (${result.job.duplicateCount} duplicates, ${result.job.errorCount} errors). Persistence: ${persistence.mode}${persistence.saved ? " (saved)" : " (failed)"}.`,
         metadata: {
           createdCount: result.job.createdCount,
           duplicateCount: result.job.duplicateCount,
-          errorCount: result.job.errorCount
+          errorCount: result.job.errorCount,
+          persistenceMode: persistence.mode,
+          persistenceSaved: persistence.saved
         }
       });
-      res.status(201).json(result);
+      res.status(201).json({ ...result, persistence });
     }
   );
   app2.get(
     "/api/admin/players/export",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const filters = {
         search: typeof req.query.search === "string" ? req.query.search : void 0,
         country: typeof req.query.country === "string" ? req.query.country : void 0,
@@ -18820,7 +19397,8 @@ function createApiApp() {
     "/api/admin/players",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const result = playerStore.queryAdminPlayers({
         search: typeof req.query.search === "string" ? req.query.search : void 0,
         country: typeof req.query.country === "string" ? req.query.country : void 0,
@@ -18841,7 +19419,8 @@ function createApiApp() {
     "/api/admin/players/:id",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const detail = playerStore.getPlayerDetail(String(req.params.id));
       if (!detail) {
         res.status(404).json({ error: "Player record not found." });
@@ -18854,7 +19433,8 @@ function createApiApp() {
     "/api/admin/players",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const body = req.body ?? {};
       if (typeof body.fullName !== "string" || body.fullName.trim().length < 2) {
         res.status(400).json({ error: "Full name is required (at least 2 characters)." });
@@ -18877,6 +19457,7 @@ function createApiApp() {
         return;
       }
       try {
+        const wasEmpty = !playerStore.hasSupabaseRows();
         const created = playerStore.createPlayer(
           {
             ...body,
@@ -18887,6 +19468,9 @@ function createApiApp() {
           },
           req.admin
         );
+        const persistence = await playerStore.syncPlayersToSupabase(
+          wasEmpty ? playerStore.getAllPlayers() : [created]
+        );
         arenaStore.recordAudit({
           actorAdminId: req.admin.id,
           actorEmail: req.admin.email,
@@ -18896,9 +19480,9 @@ function createApiApp() {
           targetId: created.id,
           severity: created.publicationStatus === "published" ? "warning" : "info",
           summary: `Created player ${created.fullName} (${created.playerCode}) with status ${created.publicationStatus}.`,
-          metadata: { playerCode: created.playerCode, status: created.publicationStatus, ovr: created.ratings.overallRating }
+          metadata: { playerCode: created.playerCode, status: created.publicationStatus, ovr: created.ratings.overallRating, persistenceMode: persistence.mode, persistenceSaved: persistence.saved }
         });
-        res.status(201).json({ player: created });
+        res.status(201).json({ player: created, persistence });
       } catch (err) {
         if (err instanceof Error && err.message === "DUPLICATE_PLAYER_IDENTITY") {
           res.status(409).json({ error: "A player with this full name, date of birth, and nationality already exists." });
@@ -18912,13 +19496,15 @@ function createApiApp() {
     "/api/admin/players/:id",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       try {
         const updated = playerStore.updatePlayer(String(req.params.id), req.body ?? {}, req.admin);
         if (!updated) {
           res.status(404).json({ error: "Player record not found." });
           return;
         }
+        const persistence = await playerStore.syncPlayersToSupabase([updated]);
         arenaStore.recordAudit({
           actorAdminId: req.admin.id,
           actorEmail: req.admin.email,
@@ -18928,9 +19514,9 @@ function createApiApp() {
           targetId: updated.id,
           severity: updated.publicationStatus === "published" ? "warning" : "info",
           summary: `Updated player ${updated.fullName} (${updated.playerCode}) \u2014 status: ${updated.publicationStatus}, OVR: ${updated.ratings.overallRating}.`,
-          metadata: { status: updated.publicationStatus, ovr: updated.ratings.overallRating }
+          metadata: { status: updated.publicationStatus, ovr: updated.ratings.overallRating, persistenceMode: persistence.mode, persistenceSaved: persistence.saved }
         });
-        res.json({ player: updated });
+        res.json({ player: updated, persistence });
       } catch (err) {
         if (err instanceof Error && err.message === "DUPLICATE_PLAYER_IDENTITY") {
           res.status(409).json({ error: "Another player with this name, date of birth, and nationality already exists." });
@@ -18944,12 +19530,14 @@ function createApiApp() {
     "/api/admin/players/:id/duplicate",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const dup = playerStore.duplicatePlayer(String(req.params.id), req.admin);
       if (!dup) {
         res.status(404).json({ error: "Player record not found." });
         return;
       }
+      const persistence = await playerStore.syncPlayersToSupabase([dup]);
       arenaStore.recordAudit({
         actorAdminId: req.admin.id,
         actorEmail: req.admin.email,
@@ -18959,16 +19547,17 @@ function createApiApp() {
         targetId: dup.id,
         severity: "info",
         summary: `Duplicated player into new draft ${dup.fullName} (${dup.playerCode}).`,
-        metadata: { playerCode: dup.playerCode }
+        metadata: { playerCode: dup.playerCode, persistenceMode: persistence.mode, persistenceSaved: persistence.saved }
       });
-      res.status(201).json({ player: dup });
+      res.status(201).json({ player: dup, persistence });
     }
   );
   app2.post(
     "/api/admin/players/bulk-status",
     requireAdminAuth,
     requireAdminPermission("players.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const { playerIds, status } = req.body ?? {};
       const allowedStatuses = ["draft", "pending_review", "published", "archived"];
       if (!Array.isArray(playerIds) || playerIds.length === 0 || !allowedStatuses.includes(status)) {
@@ -18976,6 +19565,7 @@ function createApiApp() {
         return;
       }
       const updatedCount = playerStore.bulkUpdateStatus(playerIds, status, req.admin);
+      const persistence = await playerStore.syncPlayersToSupabase(playerStore.getPlayersByIds(playerIds));
       arenaStore.recordAudit({
         actorAdminId: req.admin.id,
         actorEmail: req.admin.email,
@@ -18985,21 +19575,23 @@ function createApiApp() {
         targetId: null,
         severity: status === "published" || status === "archived" ? "warning" : "info",
         summary: `Bulk transitioned ${updatedCount} player(s) to ${status}.`,
-        metadata: { updatedCount, status }
+        metadata: { updatedCount, status, persistenceMode: persistence.mode, persistenceSaved: persistence.saved }
       });
-      res.json({ updatedCount });
+      res.json({ updatedCount, persistence });
     }
   );
   app2.delete(
     "/api/admin/players/:id",
     requireAdminAuth,
     requireAdminPermission("roles.manage"),
-    (req, res) => {
+    async (req, res) => {
+      await playerStore.ensureHydrated();
       const deleted = playerStore.deletePlayer(String(req.params.id));
       if (!deleted) {
         res.status(404).json({ error: "Player record not found." });
         return;
       }
+      const persistence = await playerStore.deletePlayerFromSupabase(deleted.id);
       arenaStore.recordAudit({
         actorAdminId: req.admin.id,
         actorEmail: req.admin.email,
@@ -19009,9 +19601,9 @@ function createApiApp() {
         targetId: deleted.id,
         severity: "critical",
         summary: `Permanently deleted player ${deleted.fullName} (${deleted.playerCode}).`,
-        metadata: { playerCode: deleted.playerCode }
+        metadata: { playerCode: deleted.playerCode, persistenceMode: persistence.mode, persistenceSaved: persistence.saved }
       });
-      res.json({ ok: true });
+      res.json({ ok: true, persistence });
     }
   );
   app2.get(
@@ -19227,7 +19819,8 @@ function createApiApp() {
       }
     }
   );
-  app2.get("/api/players", requirePlayerAuth, (req, res) => {
+  app2.get("/api/players", requirePlayerAuth, async (req, res) => {
+    await playerStore.ensureHydrated();
     const category = req.query.category === "featured" || req.query.category === "top_rated" || req.query.category === "rising_prospects" ? req.query.category : "all";
     const result = playerStore.queryPublicPlayers({
       search: typeof req.query.search === "string" ? req.query.search : void 0,
@@ -19240,7 +19833,8 @@ function createApiApp() {
     });
     res.json(result);
   });
-  app2.get("/api/players/:id", requirePlayerAuth, (req, res) => {
+  app2.get("/api/players/:id", requirePlayerAuth, async (req, res) => {
+    await playerStore.ensureHydrated();
     const profile = playerStore.getPublicPlayerById(String(req.params.id));
     if (!profile) {
       res.status(404).json({ error: "Player profile not found or not published." });

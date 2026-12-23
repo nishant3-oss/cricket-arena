@@ -198,6 +198,20 @@ export function isEnvAdminPasscodeConfigured(): boolean {
   return Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
 }
 
+export function getConfiguredSuperAdminEmail(): string | null {
+  const raw = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  return raw && raw.includes('@') ? raw : null;
+}
+
+export function getConfiguredSuperAdminName(): string {
+  const raw = process.env.SUPER_ADMIN_NAME?.trim();
+  return raw && raw.length >= 2 ? raw.slice(0, 80) : 'Super Administrator';
+}
+
+export function isSuperAdminEmailLocked(): boolean {
+  return getConfiguredSuperAdminEmail() !== null;
+}
+
 // ----------------------------------------------------------------------------
 // ARCHITECTURAL RBAC CATALOG
 // ----------------------------------------------------------------------------
@@ -726,6 +740,10 @@ class ArenaDataStore {
     input: { email: string; fullName: string; password: string; roleSlug: AdminRoleSlug },
   ): AdminUser {
     const email = input.email.trim().toLowerCase();
+    const lockedEmail = getConfiguredSuperAdminEmail();
+    if (lockedEmail && email === lockedEmail) {
+      throw new Error('ADMIN_EMAIL_LOCKED');
+    }
     if (this.findAdminByEmail(email)) {
       throw new Error('ADMIN_EMAIL_EXISTS');
     }
@@ -759,16 +777,22 @@ class ArenaDataStore {
   authenticateAdmin(email: string, password: string): AdminUser | null {
     const normalizedEmail = email.trim().toLowerCase();
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const lockedEmail = getConfiguredSuperAdminEmail();
+    const lockedName = getConfiguredSuperAdminName();
 
-    // If ADMIN_PASSCODE env secret is configured, allow Super Admin sign-in with it
+    // If ADMIN_PASSCODE env secret is configured, verify strictly on the server.
+    // When SUPER_ADMIN_EMAIL is also configured, lock passcode access strictly to that account.
     if (envPasscode && safeCompareSecret(password, envPasscode)) {
+      if (lockedEmail && normalizedEmail !== lockedEmail) {
+        return null;
+      }
       let existing = this.findAdminByEmail(normalizedEmail);
       const now = new Date().toISOString();
       if (!existing) {
         existing = {
           id: crypto.randomUUID(),
           email: normalizedEmail,
-          fullName: 'Super Administrator',
+          fullName: lockedName,
           roleSlug: 'super_admin',
           passwordHash: hashPassword(envPasscode),
           isActive: true,
@@ -777,7 +801,11 @@ class ArenaDataStore {
         };
         this.admins.set(existing.id, existing);
       } else {
-        if (!existing.isActive) {
+        if (lockedEmail && normalizedEmail === lockedEmail) {
+          existing.roleSlug = 'super_admin';
+          existing.isActive = true;
+          existing.fullName = lockedName;
+        } else if (!existing.isActive) {
           throw new Error('ADMIN_DISABLED');
         }
         existing.lastLoginAt = now;
@@ -920,11 +948,22 @@ class ArenaDataStore {
       }
 
       // Admin session verification and cold-start rehydration
+      const lockedEmail = getConfiguredSuperAdminEmail();
       const existingAdmin = this.admins.get(payload.sub);
       if (existingAdmin) {
-        if (!existingAdmin.isActive) return null;
+        if (lockedEmail && existingAdmin.email.toLowerCase() === lockedEmail) {
+          existingAdmin.roleSlug = 'super_admin';
+          existingAdmin.isActive = true;
+        } else if (!existingAdmin.isActive) {
+          return null;
+        }
       } else {
-        const role = payload.roleSlug ? this.getRoleBySlug(payload.roleSlug) : undefined;
+        const isLockedSuper = Boolean(lockedEmail && payload.email.trim().toLowerCase() === lockedEmail);
+        const role = isLockedSuper
+          ? this.getRoleBySlug('super_admin')
+          : payload.roleSlug
+            ? this.getRoleBySlug(payload.roleSlug)
+            : undefined;
         if (!role) return null;
         const now = new Date().toISOString();
         this.admins.set(payload.sub, {

@@ -7,6 +7,7 @@ import {
   arenaStore,
   getPersistenceMode,
   isEnvAdminPasscodeConfigured,
+  isSuperAdminEmailLocked,
 } from './server/store.ts';
 import { playerStore, type PlayerQueryFilters } from './server/playerStore.ts';
 import { auctionEngine } from './server/auctionEngine.ts';
@@ -436,10 +437,12 @@ export function createApiApp(): express.Express {
   app.get('/api/admin/auth/status', (_req, res) => {
     const initialized = arenaStore.hasAnyAdmin();
     const envPasscodeConfigured = isEnvAdminPasscodeConfigured();
+    const lockedEmailConfigured = isSuperAdminEmailLocked();
     res.json({
       initialized,
       requiresFirstRunClaim: !initialized && !envPasscodeConfigured,
       envPasscodeConfigured,
+      lockedEmailConfigured,
       persistenceMode: getPersistenceMode(),
     });
   });
@@ -669,6 +672,10 @@ export function createApiApp(): express.Express {
         const created = arenaStore.provisionAdmin(req.admin!, { email, fullName, password, roleSlug });
         res.status(201).json({ admin: created });
       } catch (err) {
+        if (err instanceof Error && err.message === 'ADMIN_EMAIL_LOCKED') {
+          res.status(403).json({ error: 'This email is reserved for the locked Super Admin profile.' });
+          return;
+        }
         if (err instanceof Error && err.message === 'ADMIN_EMAIL_EXISTS') {
           res.status(409).json({ error: 'An administrator with this email already exists.' });
           return;
