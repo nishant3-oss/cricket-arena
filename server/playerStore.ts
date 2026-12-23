@@ -478,7 +478,7 @@ class PlayerDatabaseStore {
         mode: savedLocal ? 'local-file' : 'memory',
         saved: savedLocal,
         count: players.length,
-        error: 'Supabase environment variables (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not configured on this server.',
+        error: 'Supabase environment variables (NEXT_PUBLIC_OG_SUPABASE_URL / OG_SUPABASE_SERVICE_ROLE_KEY or OG_SUPABASE_SECRET_KEY) are not configured on this server.',
       };
     }
 

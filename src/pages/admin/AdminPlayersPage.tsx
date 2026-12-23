@@ -774,7 +774,7 @@ export function AdminPlayersPage() {
             } else if (persistence?.mode === 'local-file') {
               setNotice({
                 type: 'warning',
-                message: `${baseMsg} Saved locally only (not in Supabase) because SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not configured on the server.`,
+                message: `${baseMsg} Saved locally only (not in Supabase) because NEXT_PUBLIC_OG_SUPABASE_URL / OG_SUPABASE_SERVICE_ROLE_KEY are not configured on the server.`,
               });
             } else if (persistence && !persistence.saved) {
               setNotice({

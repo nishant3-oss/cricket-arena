@@ -14,6 +14,11 @@ import type {
 import { playerStore } from './playerStore.ts';
 import { auctionEngine } from './auctionEngine.ts';
 import { competitiveRankStore } from './competitiveRankStore.ts';
+import {
+  isSupabaseConfigured,
+  resolveSupabaseJwtSecret,
+  resolveSupabaseServiceKey,
+} from './supabaseClient.ts';
 
 let activeTournamentCountProvider: (() => number) | null = null;
 export function registerActiveTournamentCountProvider(fn: () => number) {
@@ -76,10 +81,17 @@ function getSigningSecret(): string {
   if (sessionSecret && sessionSecret.length >= 16) {
     return sessionSecret;
   }
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const supabaseServiceKey = resolveSupabaseServiceKey();
   if (supabaseServiceKey && supabaseServiceKey.length >= 16) {
     return crypto
       .createHmac('sha256', supabaseServiceKey)
+      .update('caa-session-signing-v2')
+      .digest('hex');
+  }
+  const supabaseJwtSecret = resolveSupabaseJwtSecret();
+  if (supabaseJwtSecret && supabaseJwtSecret.length >= 16) {
+    return crypto
+      .createHmac('sha256', supabaseJwtSecret)
       .update('caa-session-signing-v2')
       .digest('hex');
   }
@@ -189,9 +201,7 @@ export function verifySignedToken(rawCookieValue: string): string | null {
 }
 
 export function getPersistenceMode(): 'supabase' | 'development' {
-  const hasUrl = Boolean(process.env.SUPABASE_URL?.trim());
-  const hasKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
-  return hasUrl && hasKey ? 'supabase' : 'development';
+  return isSupabaseConfigured() ? 'supabase' : 'development';
 }
 
 export function isEnvAdminPasscodeConfigured(): boolean {

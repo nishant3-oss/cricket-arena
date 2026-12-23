@@ -1,7 +1,7 @@
 /**
  * Minimal zero-dependency server-side Supabase PostgREST client.
- * Reads credentials exclusively from private server env vars (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY).
- * Never import this file from client bundles.
+ * Reads credentials exclusively from private server env vars (supporting Vercel's OG_* prefix
+ * as well as standard SUPABASE_* names). Never import this file from client bundles.
  */
 
 export interface SupabaseConfig {
@@ -9,14 +9,87 @@ export interface SupabaseConfig {
   serviceRoleKey: string;
 }
 
+const PROJECT_REF_RE = /^[a-z0-9-]+$/i;
+
+export function resolveSupabaseUrl(): string | null {
+  const candidates = [
+    process.env.NEXT_PUBLIC_OG_SUPABASE_URL,
+    process.env.OG_SUPABASE_URL,
+    process.env.SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed && /^https?:\/\//i.test(trimmed)) {
+      return trimmed.replace(/\/+$/, '');
+    }
+  }
+  const projectRef = process.env.OG_SUPABASE_PROJECT_REF?.trim();
+  if (projectRef && PROJECT_REF_RE.test(projectRef)) {
+    return `https://${projectRef}.supabase.co`;
+  }
+  return null;
+}
+
+export function resolveSupabaseServiceKey(): string | null {
+  const candidates = [
+    process.env.OG_SUPABASE_SERVICE_ROLE_KEY,
+    process.env.OG_SUPABASE_SECRET_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SUPABASE_SECRET_KEY,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+export function resolveSupabaseAnonKey(): string | null {
+  const candidates = [
+    process.env.OG_SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_OG_SUPABASE_PUBLISHABLE_KEY,
+    process.env.SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+export function resolveSupabaseJwtSecret(): string | null {
+  const candidates = [
+    process.env.OG_SUPABASE_JWT_SECRET,
+    process.env.SUPABASE_JWT_SECRET,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+export function getPostgresConnectionUrl(): string | null {
+  const candidates = [
+    process.env.OG_POSTGRES_URL,
+    process.env.OG_POSTGRES_URL_NON_POOLING,
+    process.env.OG_POSTGRES_PRISMA_URL,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
 export function getSupabaseConfig(): SupabaseConfig | null {
-  const rawUrl = process.env.SUPABASE_URL?.trim();
-  const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!rawUrl || !rawKey) return null;
-  return {
-    url: rawUrl.replace(/\/+$/, ''),
-    serviceRoleKey: rawKey,
-  };
+  const url = resolveSupabaseUrl();
+  const serviceRoleKey = resolveSupabaseServiceKey();
+  if (!url || !serviceRoleKey) return null;
+  return { url, serviceRoleKey };
 }
 
 export function isSupabaseConfigured(): boolean {

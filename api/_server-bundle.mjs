@@ -1027,14 +1027,56 @@ function evaluateChallengeObjectives(challenge, franchise, purchasedPlayers) {
 }
 
 // server/supabaseClient.ts
+var PROJECT_REF_RE = /^[a-z0-9-]+$/i;
+function resolveSupabaseUrl() {
+  const candidates = [
+    process.env.NEXT_PUBLIC_OG_SUPABASE_URL,
+    process.env.OG_SUPABASE_URL,
+    process.env.SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed && /^https?:\/\//i.test(trimmed)) {
+      return trimmed.replace(/\/+$/, "");
+    }
+  }
+  const projectRef = process.env.OG_SUPABASE_PROJECT_REF?.trim();
+  if (projectRef && PROJECT_REF_RE.test(projectRef)) {
+    return `https://${projectRef}.supabase.co`;
+  }
+  return null;
+}
+function resolveSupabaseServiceKey() {
+  const candidates = [
+    process.env.OG_SUPABASE_SERVICE_ROLE_KEY,
+    process.env.OG_SUPABASE_SECRET_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SUPABASE_SECRET_KEY
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+function resolveSupabaseJwtSecret() {
+  const candidates = [
+    process.env.OG_SUPABASE_JWT_SECRET,
+    process.env.SUPABASE_JWT_SECRET
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
 function getSupabaseConfig() {
-  const rawUrl = process.env.SUPABASE_URL?.trim();
-  const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!rawUrl || !rawKey) return null;
-  return {
-    url: rawUrl.replace(/\/+$/, ""),
-    serviceRoleKey: rawKey
-  };
+  const url = resolveSupabaseUrl();
+  const serviceRoleKey = resolveSupabaseServiceKey();
+  if (!url || !serviceRoleKey) return null;
+  return { url, serviceRoleKey };
 }
 function isSupabaseConfigured() {
   return getSupabaseConfig() !== null;
@@ -1469,7 +1511,7 @@ var PlayerDatabaseStore = class {
         mode: savedLocal ? "local-file" : "memory",
         saved: savedLocal,
         count: players.length,
-        error: "Supabase environment variables (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not configured on this server."
+        error: "Supabase environment variables (NEXT_PUBLIC_OG_SUPABASE_URL / OG_SUPABASE_SERVICE_ROLE_KEY or OG_SUPABASE_SECRET_KEY) are not configured on this server."
       };
     }
     try {
@@ -7654,9 +7696,13 @@ function getSigningSecret() {
   if (sessionSecret && sessionSecret.length >= 16) {
     return sessionSecret;
   }
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const supabaseServiceKey = resolveSupabaseServiceKey();
   if (supabaseServiceKey && supabaseServiceKey.length >= 16) {
     return crypto7.createHmac("sha256", supabaseServiceKey).update("caa-session-signing-v2").digest("hex");
+  }
+  const supabaseJwtSecret = resolveSupabaseJwtSecret();
+  if (supabaseJwtSecret && supabaseJwtSecret.length >= 16) {
+    return crypto7.createHmac("sha256", supabaseJwtSecret).update("caa-session-signing-v2").digest("hex");
   }
   const adminPasscode = process.env.ADMIN_PASSCODE?.trim();
   if (adminPasscode && adminPasscode.length >= 8) {
@@ -7729,9 +7775,7 @@ function verifySignedToken(rawCookieValue) {
   return sessionId;
 }
 function getPersistenceMode() {
-  const hasUrl = Boolean(process.env.SUPABASE_URL?.trim());
-  const hasKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
-  return hasUrl && hasKey ? "supabase" : "development";
+  return isSupabaseConfigured() ? "supabase" : "development";
 }
 function isEnvAdminPasscodeConfigured() {
   return Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
