@@ -11,6 +11,7 @@ import {
   PLAYER_ROLES,
 } from '../src/lib/ratingsEngine.ts';
 import { buildCsvDocument, parseCsvText } from '../src/lib/csvUtils.ts';
+import { isSupportedAuctionCurrency } from '../src/lib/auctionRules.ts';
 import type {
   AdminUser,
   BattingHand,
@@ -903,15 +904,46 @@ class PlayerDatabaseStore {
       const dateOfBirth = resolveCol(rawRow, 'date_of_birth');
       const nationality = resolveCol(rawRow, 'nationality');
       const countryOfOrigin = resolveCol(rawRow, 'country_of_origin') || nationality;
-      const primaryRoleRaw = resolveCol(rawRow, 'primary_role') as PlayerRole;
+      const primaryRoleInput = resolveCol(rawRow, 'primary_role');
+      const normalizedRoleAlias = primaryRoleInput
+        .replace(/-/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+      const matchedRole = PLAYER_ROLES.find((r) => r.toLowerCase() === normalizedRoleAlias);
+      const primaryRoleRaw = (matchedRole ?? primaryRoleInput) as PlayerRole;
       const secondaryRole = resolveCol(rawRow, 'secondary_role') || null;
-      const battingHandRaw = (resolveCol(rawRow, 'batting_hand') || 'Right-handed') as BattingHand;
-      const bowlingArmRaw = (resolveCol(rawRow, 'bowling_arm') || 'Right-arm') as BowlingArm;
-      const bowlingStyle = resolveCol(rawRow, 'bowling_style') || 'None';
+      const battingHandInput = resolveCol(rawRow, 'batting_hand').toLowerCase();
+      const battingHandRaw = (
+        battingHandInput === 'left-handed' || battingHandInput === 'left'
+          ? 'Left-handed'
+          : battingHandInput === '' || battingHandInput === 'right-handed' || battingHandInput === 'right'
+            ? 'Right-handed'
+            : resolveCol(rawRow, 'batting_hand')
+      ) as BattingHand;
+      const bowlingStyleRaw = resolveCol(rawRow, 'bowling_style');
+      const bowlingStyle = bowlingStyleRaw || 'None';
+      const bowlingArmInput = resolveCol(rawRow, 'bowling_arm');
+      const bowlingArmNormalized = bowlingArmInput.toLowerCase();
+      const bowlingArmRaw = (
+        bowlingArmNormalized === 'left-arm'
+          ? 'Left-arm'
+          : bowlingArmNormalized === 'right-arm'
+            ? 'Right-arm'
+            : bowlingArmNormalized === 'none' || (!bowlingArmInput && (!bowlingStyleRaw || bowlingStyleRaw.toLowerCase() === 'none'))
+              ? 'None'
+              : 'Right-arm'
+      ) as BowlingArm;
       const basePriceRaw = resolveCol(rawRow, 'base_price_amount') || '200000';
-      const basePriceCurrency = resolveCol(rawRow, 'base_price_currency') || 'USD';
-      const tierRaw = (resolveCol(rawRow, 'player_tier') || 'Standard') as PlayerTier;
-      const overseasRaw = (resolveCol(rawRow, 'overseas_classification') || 'Domestic') as OverseasClassification;
+      const basePriceCurrencyRaw = (resolveCol(rawRow, 'base_price_currency') || 'USD').toUpperCase();
+      const basePriceCurrency = basePriceCurrencyRaw;
+      const tierInput = resolveCol(rawRow, 'player_tier').toLowerCase();
+      const matchedTier = (['Standard', 'Uncommon', 'Rare', 'Elite'] as PlayerTier[]).find(
+        (t) => t.toLowerCase() === tierInput,
+      );
+      const tierRaw = (matchedTier ?? (resolveCol(rawRow, 'player_tier') || 'Standard')) as PlayerTier;
+      const overseasInput = resolveCol(rawRow, 'overseas_classification').toLowerCase();
+      const overseasRaw = (overseasInput === 'overseas' ? 'Overseas' : 'Domestic') as OverseasClassification;
 
       if (fullName.length < 2) errors.push('Missing or invalid full_name');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) || Number.isNaN(new Date(dateOfBirth).getTime())) {
@@ -923,7 +955,7 @@ class PlayerDatabaseStore {
         errors.push(`Unrecognized country "${nationality}"`);
       }
       if (!PLAYER_ROLES.includes(primaryRoleRaw)) {
-        errors.push(`Invalid primary_role "${primaryRoleRaw}"`);
+        errors.push(`Invalid primary_role "${primaryRoleInput}"`);
       }
       if (battingHandRaw !== 'Right-handed' && battingHandRaw !== 'Left-handed') {
         errors.push(`Invalid batting_hand "${battingHandRaw}"`);
@@ -931,9 +963,12 @@ class PlayerDatabaseStore {
       if (!['Standard', 'Uncommon', 'Rare', 'Elite'].includes(tierRaw)) {
         errors.push(`Invalid player_tier "${tierRaw}"`);
       }
+      if (!isSupportedAuctionCurrency(basePriceCurrency)) {
+        errors.push(`Unsupported base_price_currency "${basePriceCurrency}"`);
+      }
 
       const basePriceAmount = Number(basePriceRaw);
-      if (Number.isNaN(basePriceAmount) || basePriceAmount < 0) {
+      if (Number.isNaN(basePriceAmount) || basePriceAmount < 0 || basePriceAmount > 50000000000) {
         errors.push(`Invalid base_price_amount "${basePriceRaw}"`);
       }
 
@@ -1033,6 +1068,22 @@ class PlayerDatabaseStore {
     for (const row of preview.rows) {
       if (row.status !== 'valid') continue;
       // Never auto-publish imported rows; always create as draft!
+      const tierMultiplier =
+        row.mapped.playerTier === 'Elite'
+          ? 2.2
+          : row.mapped.playerTier === 'Rare'
+            ? 1.75
+            : row.mapped.playerTier === 'Uncommon'
+              ? 1.45
+              : 1.25;
+      const expectedAuctionDemand =
+        row.mapped.playerTier === 'Elite'
+          ? 'Marquee'
+          : row.mapped.playerTier === 'Rare'
+            ? 'High'
+            : row.mapped.playerTier === 'Uncommon'
+              ? 'Moderate'
+              : 'Low';
       const player = this.createPlayer(
         {
           fullName: row.mapped.fullName,
@@ -1050,6 +1101,8 @@ class PlayerDatabaseStore {
           market: {
             basePriceAmount: row.mapped.basePriceAmount,
             basePriceCurrency: row.mapped.basePriceCurrency,
+            estimatedMarketValue: Math.round(row.mapped.basePriceAmount * tierMultiplier),
+            expectedAuctionDemand,
             playerTier: row.mapped.playerTier,
             overseasClassification: row.mapped.overseasClassification,
             auctionAvailable: false,

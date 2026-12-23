@@ -238,7 +238,7 @@ export function AdminImportExportModal({
                     Column Mapping (Detected {parsedHeaders.length} CSV columns)
                   </p>
                   <div className="max-h-40 overflow-y-auto space-y-2 pr-1">
-                    {(['full_name', 'display_name', 'date_of_birth', 'nationality', 'primary_role', 'base_price_amount', 'player_tier'] as const).map(
+                    {(['full_name', 'display_name', 'date_of_birth', 'nationality', 'primary_role', 'secondary_role', 'batting_hand', 'bowling_arm', 'bowling_style', 'base_price_amount', 'base_price_currency', 'player_tier', 'overseas_classification'] as const).map(
                       (field) => (
                         <div key={field} className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-mono-data text-slate-300">{field}</span>

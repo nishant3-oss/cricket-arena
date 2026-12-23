@@ -1,9 +1,18 @@
 -- ============================================================================
 -- CRICKET AUCTION ARENA — COMPLETE SUPABASE SCHEMA (DATABASE + STORAGE + RLS)
 -- ============================================================================
--- Covers: Phases 01–10 + Online-First Multiplayer Alignment + Supabase Storage
+-- Covers: Phases 01–10 + Online-First Multiplayer + Multi-Currency/Purse Management
+--         + Custom League Team Counts (2–20) + Franchise Rename/Add Events
+--         + Bulk 36-Column CSV Player Import Pipeline + Supabase Storage
 -- Safe to run on a fresh Supabase project and idempotent on re-runs.
 -- Fixes FK mismatch from 009_phase09_systems.sql (public.profiles -> user_profiles).
+--
+-- BULK CSV IMPORT WORKFLOW (for files like indian_batters_database.csv):
+--   1. Run this entire SQL file once in Supabase SQL Editor.
+--   2. In Supabase Table Editor, open `public.player_csv_import_staging` ->
+--      click Insert -> Import data from CSV -> upload your 36-column CSV.
+--   3. Run:  SELECT * FROM public.ingest_player_csv_staging('draft');
+--      (or pass 'published' to publish immediately, and optional batch UUID).
 -- ============================================================================
 
 -- ============================================================================
@@ -277,6 +286,8 @@ CREATE INDEX IF NOT EXISTS idx_players_role ON public.players (primary_role);
 CREATE INDEX IF NOT EXISTS idx_players_nationality ON public.players (nationality);
 CREATE INDEX IF NOT EXISTS idx_players_overall_rating ON public.players (overall_rating DESC);
 CREATE INDEX IF NOT EXISTS idx_players_display_name ON public.players (display_name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_players_identity_ci
+  ON public.players (LOWER(full_name), date_of_birth, LOWER(nationality));
 
 CREATE TABLE IF NOT EXISTS public.player_attributes (
   player_id UUID PRIMARY KEY REFERENCES public.players(id) ON DELETE CASCADE,
@@ -314,10 +325,10 @@ CREATE TABLE IF NOT EXISTS public.player_attributes (
 
 CREATE TABLE IF NOT EXISTS public.player_market_profiles (
   player_id UUID PRIMARY KEY REFERENCES public.players(id) ON DELETE CASCADE,
-  base_price_amount NUMERIC(14, 2) NOT NULL DEFAULT 200000 CHECK (base_price_amount >= 0),
-  base_price_currency TEXT NOT NULL DEFAULT 'USD',
-  estimated_market_value NUMERIC(14, 2) NOT NULL DEFAULT 350000 CHECK (estimated_market_value >= 0),
-  reserve_price NUMERIC(14, 2),
+  base_price_amount NUMERIC(16, 2) NOT NULL DEFAULT 200000 CHECK (base_price_amount >= 0 AND base_price_amount <= 50000000000),
+  base_price_currency TEXT NOT NULL DEFAULT 'USD' CHECK (base_price_currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  estimated_market_value NUMERIC(16, 2) NOT NULL DEFAULT 350000 CHECK (estimated_market_value >= 0),
+  reserve_price NUMERIC(16, 2),
   expected_auction_demand TEXT NOT NULL DEFAULT 'Moderate' CHECK (expected_auction_demand IN ('Low', 'Moderate', 'High', 'Marquee')),
   player_tier TEXT NOT NULL DEFAULT 'Standard' CHECK (player_tier IN ('Standard', 'Uncommon', 'Rare', 'Elite')),
   auction_available BOOLEAN NOT NULL DEFAULT FALSE,
@@ -326,6 +337,16 @@ CREATE TABLE IF NOT EXISTS public.player_market_profiles (
   contract_eligibility_note TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.player_market_profiles
+  ALTER COLUMN base_price_amount TYPE NUMERIC(16, 2),
+  ALTER COLUMN estimated_market_value TYPE NUMERIC(16, 2),
+  ALTER COLUMN reserve_price TYPE NUMERIC(16, 2);
+ALTER TABLE public.player_market_profiles
+  DROP CONSTRAINT IF EXISTS player_market_profiles_base_price_currency_check;
+ALTER TABLE public.player_market_profiles
+  ADD CONSTRAINT player_market_profiles_base_price_currency_check
+  CHECK (base_price_currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR'));
 
 CREATE TABLE IF NOT EXISTS public.player_form_profiles (
   player_id UUID PRIMARY KEY REFERENCES public.players(id) ON DELETE CASCADE,
@@ -453,6 +474,532 @@ CREATE TABLE IF NOT EXISTS public.player_photos (
 );
 
 -- ============================================================================
+-- 2B. BULK 36-COLUMN CSV IMPORT STAGING TABLE, INGESTION FUNCTION & FLAT VIEW
+-- Matches the exact 36-column format of indian_batters_database.csv and
+-- CSV_TEMPLATE_HEADERS in src/lib/csvUtils.ts.
+-- Upload the CSV straight into `public.player_csv_import_staging` via Supabase
+-- Table Editor (Import data from CSV), then run:
+--   SELECT * FROM public.ingest_player_csv_staging('draft');
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.player_csv_import_staging (
+  -- Exact 36 CSV columns (stored as TEXT so raw CSV uploads never abort mid-file)
+  full_name TEXT,
+  display_name TEXT,
+  date_of_birth TEXT,
+  nationality TEXT,
+  country_of_origin TEXT,
+  primary_role TEXT,
+  secondary_role TEXT,
+  batting_hand TEXT,
+  bowling_arm TEXT,
+  bowling_style TEXT,
+  base_price_amount TEXT,
+  base_price_currency TEXT,
+  player_tier TEXT,
+  overseas_classification TEXT,
+  potential TEXT,
+  current_form TEXT,
+  batting_skill TEXT,
+  power_hitting TEXT,
+  batting_consistency TEXT,
+  timing TEXT,
+  against_pace TEXT,
+  against_spin TEXT,
+  finishing_ability TEXT,
+  bowling_skill TEXT,
+  pace_or_spin_quality TEXT,
+  bowling_accuracy TEXT,
+  variations TEXT,
+  economy_control TEXT,
+  wicket_taking_ability TEXT,
+  fielding_skill TEXT,
+  catching TEXT,
+  wicketkeeping_skill TEXT,
+  fitness TEXT,
+  stamina TEXT,
+  experience TEXT,
+  pressure_handling TEXT,
+  -- Auto-defaulted staging tracking metadata (ignored safely during CSV import)
+  staging_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  import_status TEXT NOT NULL DEFAULT 'pending' CHECK (import_status IN ('pending', 'imported', 'duplicate', 'error')),
+  error_message TEXT,
+  imported_player_id UUID REFERENCES public.players(id) ON DELETE SET NULL,
+  batch_id UUID REFERENCES public.player_draft_batches(id) ON DELETE SET NULL,
+  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  processed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_csv_staging_status ON public.player_csv_import_staging (import_status, uploaded_at);
+
+CREATE OR REPLACE FUNCTION public.ingest_player_csv_staging(
+  p_default_status TEXT DEFAULT 'draft',
+  p_batch_id UUID DEFAULT NULL,
+  p_actor_email TEXT DEFAULT 'supabase-bulk-import@system.local'
+)
+RETURNS TABLE (
+  total_processed INTEGER,
+  inserted_count INTEGER,
+  duplicate_count INTEGER,
+  error_count INTEGER,
+  job_id UUID
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row RECORD;
+  v_status TEXT;
+  v_job_id UUID := gen_random_uuid();
+  v_total INTEGER := 0;
+  v_inserted INTEGER := 0;
+  v_duplicates INTEGER := 0;
+  v_errors INTEGER := 0;
+  v_next_seq INTEGER := 1000;
+  v_player_id UUID;
+  v_player_code TEXT;
+
+  v_full_name TEXT;
+  v_display_name TEXT;
+  v_dob DATE;
+  v_nationality TEXT;
+  v_country_origin TEXT;
+  v_role_raw TEXT;
+  v_primary_role TEXT;
+  v_secondary_role TEXT;
+  v_bat_hand TEXT;
+  v_bowl_style TEXT;
+  v_bowl_arm TEXT;
+  v_base_price NUMERIC(16, 2);
+  v_currency TEXT;
+  v_tier TEXT;
+  v_overseas TEXT;
+  v_tier_mult NUMERIC;
+  v_demand TEXT;
+
+  v_potential INTEGER;
+  v_current_form INTEGER;
+  v_batting_skill INTEGER;
+  v_power_hitting INTEGER;
+  v_batting_consistency INTEGER;
+  v_timing INTEGER;
+  v_against_pace INTEGER;
+  v_against_spin INTEGER;
+  v_finishing_ability INTEGER;
+  v_running INTEGER := 66;
+  v_bowling_skill INTEGER;
+  v_pace_or_spin_quality INTEGER;
+  v_bowling_accuracy INTEGER;
+  v_swing INTEGER;
+  v_seam INTEGER;
+  v_variations INTEGER;
+  v_yorker INTEGER;
+  v_death_bowl INTEGER;
+  v_pp_bowl INTEGER;
+  v_economy_control INTEGER;
+  v_wicket_taking INTEGER;
+  v_fielding_skill INTEGER;
+  v_catching INTEGER;
+  v_ground_fielding INTEGER := 65;
+  v_throwing INTEGER := 64;
+  v_wk_skill INTEGER;
+  v_fitness INTEGER;
+  v_stamina INTEGER;
+  v_experience INTEGER;
+  v_pressure INTEGER;
+  v_leadership INTEGER := 50;
+
+  v_bat_rating INTEGER;
+  v_bowl_rating INTEGER;
+  v_field_rating INTEGER;
+  v_fit_rating INTEGER;
+  v_mental NUMERIC;
+  v_fit_mental NUMERIC;
+  v_overall_rating INTEGER;
+  v_age INTEGER;
+  v_age_cat TEXT;
+  v_exp_level TEXT;
+  v_err TEXT;
+BEGIN
+  -- Authorize SQL Editor owners (postgres/supabase_admin), service_role, or players.manage admins
+  IF NOT (
+    current_user IN ('postgres', 'supabase_admin')
+    OR COALESCE(auth.role(), '') = 'service_role'
+    OR public.has_admin_permission('players.manage')
+  ) THEN
+    RAISE EXCEPTION 'Administrator permission (players.manage) or service role required to ingest player CSV staging rows.';
+  END IF;
+
+  v_status := LOWER(COALESCE(NULLIF(TRIM(p_default_status), ''), 'draft'));
+  IF v_status NOT IN ('draft', 'pending_review', 'approved', 'published') THEN
+    v_status := 'draft';
+  END IF;
+
+  SELECT COALESCE(
+    MAX(CASE WHEN player_code ~ '^CAA-[0-9]+$' THEN substring(player_code FROM '[0-9]+')::INTEGER ELSE 1000 END),
+    1000
+  )
+  INTO v_next_seq
+  FROM public.players;
+
+  INSERT INTO public.player_import_jobs (
+    id, actor_email, batch_id, file_name, status
+  ) VALUES (
+    v_job_id,
+    COALESCE(NULLIF(TRIM(p_actor_email), ''), 'supabase-bulk-import@system.local'),
+    p_batch_id,
+    'player_csv_import_staging',
+    'processing'
+  );
+
+  FOR v_row IN
+    SELECT *
+    FROM public.player_csv_import_staging
+    WHERE import_status = 'pending'
+    ORDER BY uploaded_at ASC, staging_id ASC
+  LOOP
+    v_total := v_total + 1;
+    v_err := NULL;
+
+    BEGIN
+      v_full_name := TRIM(COALESCE(v_row.full_name, ''));
+      IF char_length(v_full_name) < 2 THEN
+        RAISE EXCEPTION 'Missing or invalid full_name (%)', v_full_name;
+      END IF;
+      v_full_name := LEFT(v_full_name, 100);
+
+      v_display_name := LEFT(COALESCE(NULLIF(TRIM(COALESCE(v_row.display_name, '')), ''), v_full_name), 80);
+
+      IF TRIM(COALESCE(v_row.date_of_birth, '')) !~ '^\d{4}-\d{2}-\d{2}$' THEN
+        RAISE EXCEPTION 'date_of_birth must be YYYY-MM-DD (got "%")', COALESCE(v_row.date_of_birth, '');
+      END IF;
+      v_dob := TRIM(v_row.date_of_birth)::DATE;
+
+      v_nationality := TRIM(COALESCE(v_row.nationality, ''));
+      IF v_nationality = '' THEN
+        RAISE EXCEPTION 'Missing nationality';
+      END IF;
+      v_country_origin := COALESCE(NULLIF(TRIM(COALESCE(v_row.country_of_origin, '')), ''), v_nationality);
+
+      -- Deduplicate case-insensitively against existing master players
+      SELECT id INTO v_player_id
+      FROM public.players
+      WHERE LOWER(full_name) = LOWER(v_full_name)
+        AND date_of_birth = v_dob
+        AND LOWER(nationality) = LOWER(v_nationality)
+      LIMIT 1;
+
+      IF v_player_id IS NOT NULL THEN
+        UPDATE public.player_csv_import_staging
+        SET import_status = 'duplicate',
+            imported_player_id = v_player_id,
+            error_message = 'Matches existing player in public.players',
+            processed_at = NOW()
+        WHERE staging_id = v_row.staging_id;
+        v_duplicates := v_duplicates + 1;
+        CONTINUE;
+      END IF;
+
+      -- Normalize primary_role (accepts hyphenated forms like Wicketkeeper-Batter / Batting All-Rounder)
+      v_role_raw := LOWER(regexp_replace(REPLACE(TRIM(COALESCE(v_row.primary_role, '')), '-', ' '), '\s+', ' ', 'g'));
+      v_primary_role := CASE v_role_raw
+        WHEN 'batter' THEN 'Batter'
+        WHEN 'wicketkeeper batter' THEN 'Wicketkeeper Batter'
+        WHEN 'batting all rounder' THEN 'Batting All-rounder'
+        WHEN 'bowling all rounder' THEN 'Bowling All-rounder'
+        WHEN 'fast bowler' THEN 'Fast Bowler'
+        WHEN 'spin bowler' THEN 'Spin Bowler'
+        ELSE NULL
+      END;
+      IF v_primary_role IS NULL THEN
+        RAISE EXCEPTION 'Invalid primary_role "%"', COALESCE(v_row.primary_role, '');
+      END IF;
+
+      v_secondary_role := NULLIF(TRIM(COALESCE(v_row.secondary_role, '')), '');
+
+      v_bat_hand := CASE LOWER(TRIM(COALESCE(v_row.batting_hand, 'right-handed')))
+        WHEN 'left-handed' THEN 'Left-handed'
+        WHEN 'left' THEN 'Left-handed'
+        WHEN 'right-handed' THEN 'Right-handed'
+        WHEN 'right' THEN 'Right-handed'
+        WHEN '' THEN 'Right-handed'
+        ELSE NULL
+      END;
+      IF v_bat_hand IS NULL THEN
+        RAISE EXCEPTION 'Invalid batting_hand "%"', v_row.batting_hand;
+      END IF;
+
+      v_bowl_style := COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_style, '')), ''), 'None');
+      v_bowl_arm := CASE
+        WHEN LOWER(TRIM(COALESCE(v_row.bowling_arm, ''))) = 'left-arm' THEN 'Left-arm'
+        WHEN LOWER(TRIM(COALESCE(v_row.bowling_arm, ''))) = 'right-arm' THEN 'Right-arm'
+        WHEN LOWER(TRIM(COALESCE(v_row.bowling_arm, ''))) = 'none' THEN 'None'
+        WHEN TRIM(COALESCE(v_row.bowling_arm, '')) = '' AND LOWER(v_bowl_style) = 'none' THEN 'None'
+        ELSE 'Right-arm'
+      END;
+
+      v_base_price := COALESCE(NULLIF(TRIM(COALESCE(v_row.base_price_amount, '')), '')::NUMERIC(16, 2), 200000);
+      IF v_base_price < 0 OR v_base_price > 50000000000 THEN
+        RAISE EXCEPTION 'Invalid base_price_amount "%"', v_row.base_price_amount;
+      END IF;
+
+      v_currency := UPPER(COALESCE(NULLIF(TRIM(COALESCE(v_row.base_price_currency, '')), ''), 'USD'));
+      IF v_currency NOT IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR') THEN
+        RAISE EXCEPTION 'Unsupported base_price_currency "%"', v_currency;
+      END IF;
+
+      v_tier := CASE LOWER(COALESCE(NULLIF(TRIM(COALESCE(v_row.player_tier, '')), ''), 'standard'))
+        WHEN 'elite' THEN 'Elite'
+        WHEN 'rare' THEN 'Rare'
+        WHEN 'uncommon' THEN 'Uncommon'
+        WHEN 'standard' THEN 'Standard'
+        ELSE NULL
+      END;
+      IF v_tier IS NULL THEN
+        RAISE EXCEPTION 'Invalid player_tier "%"', v_row.player_tier;
+      END IF;
+
+      v_tier_mult := CASE v_tier WHEN 'Elite' THEN 2.2 WHEN 'Rare' THEN 1.75 WHEN 'Uncommon' THEN 1.45 ELSE 1.25 END;
+      v_demand := CASE v_tier WHEN 'Elite' THEN 'Marquee' WHEN 'Rare' THEN 'High' WHEN 'Uncommon' THEN 'Moderate' ELSE 'Low' END;
+
+      v_overseas := CASE
+        WHEN LOWER(TRIM(COALESCE(v_row.overseas_classification, 'domestic'))) = 'overseas' THEN 'Overseas'
+        ELSE 'Domestic'
+      END;
+
+      -- Clamp integer stats to 0..100 safely
+      v_potential := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.potential, '')), '')::NUMERIC, 72))::INTEGER));
+      v_current_form := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.current_form, '')), '')::NUMERIC, 65))::INTEGER));
+      v_batting_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.batting_skill, '')), '')::NUMERIC, 60))::INTEGER));
+      v_power_hitting := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.power_hitting, '')), '')::NUMERIC, 58))::INTEGER));
+      v_batting_consistency := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.batting_consistency, '')), '')::NUMERIC, 60))::INTEGER));
+      v_timing := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.timing, '')), '')::NUMERIC, 60))::INTEGER));
+      v_against_pace := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.against_pace, '')), '')::NUMERIC, 58))::INTEGER));
+      v_against_spin := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.against_spin, '')), '')::NUMERIC, 58))::INTEGER));
+      v_finishing_ability := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.finishing_ability, '')), '')::NUMERIC, 56))::INTEGER));
+      v_bowling_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_skill, '')), '')::NUMERIC, 45))::INTEGER));
+      v_pace_or_spin_quality := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.pace_or_spin_quality, '')), '')::NUMERIC, 45))::INTEGER));
+      v_bowling_accuracy := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_accuracy, '')), '')::NUMERIC, 45))::INTEGER));
+      v_variations := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.variations, '')), '')::NUMERIC, 45))::INTEGER));
+      v_economy_control := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.economy_control, '')), '')::NUMERIC, 45))::INTEGER));
+      v_wicket_taking := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.wicket_taking_ability, '')), '')::NUMERIC, 45))::INTEGER));
+      v_fielding_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.fielding_skill, '')), '')::NUMERIC, 64))::INTEGER));
+      v_catching := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.catching, '')), '')::NUMERIC, 64))::INTEGER));
+      v_wk_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.wicketkeeping_skill, '')), '')::NUMERIC, 15))::INTEGER));
+      v_fitness := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.fitness, '')), '')::NUMERIC, 70))::INTEGER));
+      v_stamina := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.stamina, '')), '')::NUMERIC, 70))::INTEGER));
+      v_experience := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.experience, '')), '')::NUMERIC, 55))::INTEGER));
+      v_pressure := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.pressure_handling, '')), '')::NUMERIC, 60))::INTEGER));
+
+      -- Role defaults for attributes not present in 36-column CSV
+      v_swing := CASE WHEN v_primary_role IN ('Fast Bowler', 'Bowling All-rounder') THEN 64 ELSE 18 END;
+      v_seam := CASE WHEN v_primary_role IN ('Fast Bowler', 'Bowling All-rounder') THEN 65 ELSE 18 END;
+      v_yorker := CASE WHEN v_primary_role IN ('Fast Bowler', 'Bowling All-rounder') THEN 64 ELSE 22 END;
+      v_death_bowl := CASE WHEN v_primary_role IN ('Fast Bowler', 'Bowling All-rounder') THEN 64 WHEN v_primary_role = 'Spin Bowler' THEN 58 ELSE 20 END;
+      v_pp_bowl := CASE WHEN v_primary_role IN ('Fast Bowler', 'Bowling All-rounder') THEN 66 WHEN v_primary_role = 'Spin Bowler' THEN 56 ELSE 20 END;
+
+      -- Exact sub-ratings matching src/lib/ratingsEngine.ts
+      v_bat_rating := LEAST(100, GREATEST(0, ROUND(
+        v_batting_skill * 0.24 + v_batting_consistency * 0.17 + v_timing * 0.16 +
+        v_power_hitting * 0.14 + v_against_pace * 0.11 + v_against_spin * 0.10 +
+        v_finishing_ability * 0.05 + v_running * 0.03
+      )::INTEGER));
+
+      IF v_primary_role = 'Spin Bowler' THEN
+        v_bowl_rating := LEAST(100, GREATEST(0, ROUND(
+          v_bowling_skill * 0.24 + v_pace_or_spin_quality * 0.18 + v_bowling_accuracy * 0.18 +
+          v_variations * 0.16 + v_wicket_taking * 0.12 + v_economy_control * 0.12
+        )::INTEGER));
+      ELSE
+        v_bowl_rating := LEAST(100, GREATEST(0, ROUND(
+          v_bowling_skill * 0.22 + v_pace_or_spin_quality * 0.16 + v_bowling_accuracy * 0.16 +
+          v_wicket_taking * 0.13 + v_economy_control * 0.11 + v_swing * 0.06 +
+          v_seam * 0.06 + v_yorker * 0.05 + v_death_bowl * 0.03 + v_pp_bowl * 0.02
+        )::INTEGER));
+      END IF;
+
+      v_field_rating := LEAST(100, GREATEST(0, ROUND(
+        v_fielding_skill * 0.34 + v_catching * 0.28 + v_ground_fielding * 0.22 + v_throwing * 0.16
+      )::INTEGER));
+
+      v_fit_rating := LEAST(100, GREATEST(0, ROUND(v_fitness * 0.55 + v_stamina * 0.45)::INTEGER));
+      v_mental := v_pressure * 0.45 + v_experience * 0.35 + v_leadership * 0.20;
+      v_fit_mental := v_fit_rating * 0.55 + v_mental * 0.45;
+
+      v_overall_rating := LEAST(100, GREATEST(0, ROUND(CASE v_primary_role
+        WHEN 'Batter' THEN v_bat_rating * 0.78 + v_bowl_rating * 0.04 + v_field_rating * 0.09 + v_fit_mental * 0.09
+        WHEN 'Wicketkeeper Batter' THEN v_bat_rating * 0.62 + v_field_rating * 0.06 + v_wk_skill * 0.24 + v_fit_mental * 0.08
+        WHEN 'Batting All-rounder' THEN v_bat_rating * 0.54 + v_bowl_rating * 0.30 + v_field_rating * 0.08 + v_fit_mental * 0.08
+        WHEN 'Bowling All-rounder' THEN v_bat_rating * 0.32 + v_bowl_rating * 0.52 + v_field_rating * 0.08 + v_fit_mental * 0.08
+        WHEN 'Fast Bowler' THEN v_bat_rating * 0.07 + v_bowl_rating * 0.77 + v_field_rating * 0.07 + v_fit_mental * 0.09
+        ELSE v_bat_rating * 0.08 + v_bowl_rating * 0.76 + v_field_rating * 0.07 + v_fit_mental * 0.09
+      END)::INTEGER));
+
+      v_age := GREATEST(0, DATE_PART('year', AGE(CURRENT_DATE, v_dob))::INTEGER);
+      v_age_cat := CASE
+        WHEN v_age <= 21 THEN 'Emerging Prospect'
+        WHEN v_age <= 25 THEN 'Developing'
+        WHEN v_age <= 31 THEN 'Prime'
+        WHEN v_age <= 35 THEN 'Veteran'
+        ELSE 'Senior Campaigner'
+      END;
+      v_exp_level := CASE
+        WHEN v_experience >= 80 THEN 'International Veteran'
+        WHEN v_experience >= 60 THEN 'Franchise Regular'
+        ELSE 'Emerging Prospect'
+      END;
+
+      v_next_seq := v_next_seq + 1;
+      v_player_code := 'CAA-' || v_next_seq::TEXT;
+      v_player_id := gen_random_uuid();
+
+      INSERT INTO public.players (
+        id, player_code, full_name, display_name, date_of_birth, nationality, country_of_origin,
+        primary_role, secondary_role, batting_hand, bowling_arm, bowling_style,
+        is_active, publication_status, rating_version,
+        overall_rating, batting_rating, bowling_rating, fielding_rating, fitness_rating,
+        published_at
+      ) VALUES (
+        v_player_id, v_player_code, v_full_name, v_display_name, v_dob, v_nationality, v_country_origin,
+        v_primary_role, v_secondary_role, v_bat_hand, v_bowl_arm, v_bowl_style,
+        TRUE, v_status, 'v1.0',
+        v_overall_rating, v_bat_rating, v_bowl_rating, v_field_rating, v_fit_rating,
+        CASE WHEN v_status = 'published' THEN NOW() ELSE NULL END
+      );
+
+      INSERT INTO public.player_attributes (
+        player_id, batting_skill, power_hitting, batting_consistency, timing,
+        against_pace, against_spin, finishing_ability, running_between_wickets,
+        bowling_skill, pace_or_spin_quality, bowling_accuracy, swing, seam,
+        variations, yorker_ability, death_bowling, powerplay_bowling,
+        economy_control, wicket_taking_ability, fielding_skill, catching,
+        ground_fielding, throwing_accuracy, wicketkeeping_skill,
+        fitness, stamina, experience, pressure_handling, leadership
+      ) VALUES (
+        v_player_id, v_batting_skill, v_power_hitting, v_batting_consistency, v_timing,
+        v_against_pace, v_against_spin, v_finishing_ability, v_running,
+        v_bowling_skill, v_pace_or_spin_quality, v_bowling_accuracy, v_swing, v_seam,
+        v_variations, v_yorker, v_death_bowl, v_pp_bowl,
+        v_economy_control, v_wicket_taking, v_fielding_skill, v_catching,
+        v_ground_fielding, v_throwing, v_wk_skill,
+        v_fitness, v_stamina, v_experience, v_pressure, v_leadership
+      );
+
+      INSERT INTO public.player_market_profiles (
+        player_id, base_price_amount, base_price_currency, estimated_market_value,
+        expected_auction_demand, player_tier, auction_available, overseas_classification
+      ) VALUES (
+        v_player_id, v_base_price, v_currency, ROUND(v_base_price * v_tier_mult, 2),
+        v_demand, v_tier, (v_status = 'published'), v_overseas
+      );
+
+      INSERT INTO public.player_form_profiles (
+        player_id, current_form, recent_performance, potential,
+        age_category, experience_level
+      ) VALUES (
+        v_player_id, v_current_form, v_current_form, v_potential,
+        v_age_cat, v_exp_level
+      );
+
+      IF COALESCE(p_batch_id, v_row.batch_id) IS NOT NULL THEN
+        INSERT INTO public.player_draft_entries (batch_id, player_id, draft_status)
+        VALUES (COALESCE(p_batch_id, v_row.batch_id), v_player_id, v_status)
+        ON CONFLICT (batch_id, player_id) DO NOTHING;
+      END IF;
+
+      UPDATE public.player_csv_import_staging
+      SET import_status = 'imported',
+          imported_player_id = v_player_id,
+          error_message = NULL,
+          processed_at = NOW()
+      WHERE staging_id = v_row.staging_id;
+
+      v_inserted := v_inserted + 1;
+
+    EXCEPTION WHEN OTHERS THEN
+      v_err := SQLERRM;
+      UPDATE public.player_csv_import_staging
+      SET import_status = 'error',
+          error_message = v_err,
+          processed_at = NOW()
+      WHERE staging_id = v_row.staging_id;
+
+      INSERT INTO public.player_import_errors (
+        job_id, row_number, player_name, error_message, raw_row
+      ) VALUES (
+        v_job_id, v_total, COALESCE(v_row.full_name, ''), v_err, to_jsonb(v_row)
+      );
+      v_errors := v_errors + 1;
+    END;
+  END LOOP;
+
+  UPDATE public.player_import_jobs
+  SET total_rows = v_total,
+      created_count = v_inserted,
+      duplicate_count = v_duplicates,
+      error_count = v_errors,
+      status = CASE WHEN v_errors > 0 AND v_inserted = 0 THEN 'failed' ELSE 'completed' END
+  WHERE id = v_job_id;
+
+  RETURN QUERY SELECT v_total, v_inserted, v_duplicates, v_errors, v_job_id;
+END;
+$$;
+
+-- Flat read-only view exposing the normalized player tables in the exact 36-column CSV layout
+CREATE OR REPLACE VIEW public.player_flat_catalog
+WITH (security_invoker = true) AS
+SELECT
+  p.player_code,
+  p.full_name,
+  p.display_name,
+  p.date_of_birth,
+  p.nationality,
+  p.country_of_origin,
+  p.primary_role,
+  p.secondary_role,
+  p.batting_hand,
+  p.bowling_arm,
+  p.bowling_style,
+  m.base_price_amount,
+  m.base_price_currency,
+  m.player_tier,
+  m.overseas_classification,
+  f.potential,
+  f.current_form,
+  a.batting_skill,
+  a.power_hitting,
+  a.batting_consistency,
+  a.timing,
+  a.against_pace,
+  a.against_spin,
+  a.finishing_ability,
+  a.bowling_skill,
+  a.pace_or_spin_quality,
+  a.bowling_accuracy,
+  a.variations,
+  a.economy_control,
+  a.wicket_taking_ability,
+  a.fielding_skill,
+  a.catching,
+  a.wicketkeeping_skill,
+  a.fitness,
+  a.stamina,
+  a.experience,
+  a.pressure_handling,
+  p.overall_rating,
+  p.batting_rating,
+  p.bowling_rating,
+  p.fielding_rating,
+  p.fitness_rating,
+  p.publication_status,
+  p.is_active,
+  p.id AS player_id
+FROM public.players p
+LEFT JOIN public.player_attributes a ON a.player_id = p.id
+LEFT JOIN public.player_market_profiles m ON m.player_id = p.id
+LEFT JOIN public.player_form_profiles f ON f.player_id = p.id;
+
+-- ============================================================================
 -- 3. ONLINE-FIRST OFFICIAL LEAGUES & COMPETITIVE RANKING
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.official_league_seasons (
@@ -471,13 +1018,13 @@ CREATE TABLE IF NOT EXISTS public.official_league_seasons (
   ),
   is_ranked BOOLEAN NOT NULL DEFAULT TRUE,
   requires_online BOOLEAN NOT NULL DEFAULT TRUE,
-  min_human_owners INTEGER NOT NULL DEFAULT 2,
-  max_franchises INTEGER NOT NULL DEFAULT 8,
+  min_human_owners INTEGER NOT NULL DEFAULT 2 CHECK (min_human_owners >= 1),
+  max_franchises INTEGER NOT NULL DEFAULT 10 CHECK (max_franchises BETWEEN 2 AND 20),
   registration_opens_at TIMESTAMPTZ,
   registration_closes_at TIMESTAMPTZ,
   season_starts_at TIMESTAMPTZ,
-  purse_amount BIGINT NOT NULL,
-  currency TEXT NOT NULL DEFAULT 'USD',
+  purse_amount BIGINT NOT NULL CHECK (purse_amount BETWEEN 500000 AND 50000000000),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
   min_squad_size INTEGER NOT NULL DEFAULT 15,
   max_squad_size INTEGER NOT NULL DEFAULT 22,
   max_overseas INTEGER NOT NULL DEFAULT 6,
@@ -487,6 +1034,15 @@ CREATE TABLE IF NOT EXISTS public.official_league_seasons (
   description TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.official_league_seasons
+  DROP CONSTRAINT IF EXISTS official_league_seasons_max_franchises_check,
+  DROP CONSTRAINT IF EXISTS official_league_seasons_currency_check,
+  DROP CONSTRAINT IF EXISTS official_league_seasons_purse_amount_check;
+ALTER TABLE public.official_league_seasons
+  ADD CONSTRAINT official_league_seasons_max_franchises_check CHECK (max_franchises BETWEEN 2 AND 20),
+  ADD CONSTRAINT official_league_seasons_currency_check CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  ADD CONSTRAINT official_league_seasons_purse_amount_check CHECK (purse_amount BETWEEN 500000 AND 50000000000);
 
 CREATE TABLE IF NOT EXISTS public.official_league_registrations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -558,7 +1114,11 @@ CREATE TABLE IF NOT EXISTS public.auction_configs (
   auction_format TEXT NOT NULL CHECK (auction_format IN ('mini', 'mega', 'custom')),
   league_code TEXT NOT NULL,
   season_label TEXT NOT NULL,
-  starting_purse BIGINT NOT NULL CHECK (starting_purse > 0),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  starting_purse BIGINT NOT NULL CHECK (starting_purse BETWEEN 500000 AND 50000000000),
+  min_reserve_per_empty_slot BIGINT NOT NULL DEFAULT 200000 CHECK (min_reserve_per_empty_slot >= 0),
+  franchise_count INTEGER NOT NULL DEFAULT 6 CHECK (franchise_count BETWEEN 2 AND 20),
+  pacing_preset TEXT NOT NULL DEFAULT 'Standard' CHECK (pacing_preset IN ('Quick', 'Standard', 'Extended', 'Custom')),
   min_squad_size INTEGER NOT NULL CHECK (min_squad_size >= 11),
   max_squad_size INTEGER NOT NULL CHECK (max_squad_size >= min_squad_size),
   max_overseas INTEGER NOT NULL DEFAULT 8,
@@ -572,6 +1132,12 @@ CREATE TABLE IF NOT EXISTS public.auction_configs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.auction_configs
+  ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD',
+  ADD COLUMN IF NOT EXISTS min_reserve_per_empty_slot BIGINT NOT NULL DEFAULT 200000,
+  ADD COLUMN IF NOT EXISTS franchise_count INTEGER NOT NULL DEFAULT 6,
+  ADD COLUMN IF NOT EXISTS pacing_preset TEXT NOT NULL DEFAULT 'Standard';
 
 CREATE TABLE IF NOT EXISTS public.challenge_definitions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -630,7 +1196,10 @@ CREATE TABLE IF NOT EXISTS public.auction_rooms (
   lot_target_deadline_at TIMESTAMPTZ,
   stage_deadline_at TIMESTAMPTZ,
   response_deadline_at TIMESTAMPTZ,
-  max_human_players INTEGER NOT NULL DEFAULT 1,
+  max_human_players INTEGER NOT NULL DEFAULT 1 CHECK (max_human_players BETWEEN 1 AND 20),
+  franchise_count INTEGER NOT NULL DEFAULT 6 CHECK (franchise_count BETWEEN 2 AND 20),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  starting_purse BIGINT CHECK (starting_purse IS NULL OR (starting_purse BETWEEN 500000 AND 50000000000)),
   allow_ai_backfill BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   started_at TIMESTAMPTZ,
@@ -638,7 +1207,7 @@ CREATE TABLE IF NOT EXISTS public.auction_rooms (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Upgrade existing auction_rooms if created by older 004 migration
+-- Upgrade existing auction_rooms if created by older migrations
 ALTER TABLE public.auction_rooms
   ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT 'Auction Room',
   ADD COLUMN IF NOT EXISTS competition_mode TEXT NOT NULL DEFAULT 'online_casual',
@@ -648,7 +1217,21 @@ ALTER TABLE public.auction_rooms
   ADD COLUMN IF NOT EXISTS auctioneer_call TEXT,
   ADD COLUMN IF NOT EXISTS lot_target_deadline_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS stage_deadline_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS response_deadline_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS response_deadline_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS franchise_count INTEGER NOT NULL DEFAULT 6,
+  ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD',
+  ADD COLUMN IF NOT EXISTS starting_purse BIGINT;
+
+ALTER TABLE public.auction_rooms
+  DROP CONSTRAINT IF EXISTS auction_rooms_franchise_count_check,
+  DROP CONSTRAINT IF EXISTS auction_rooms_currency_check,
+  DROP CONSTRAINT IF EXISTS auction_rooms_max_human_players_check,
+  DROP CONSTRAINT IF EXISTS auction_rooms_starting_purse_check;
+ALTER TABLE public.auction_rooms
+  ADD CONSTRAINT auction_rooms_franchise_count_check CHECK (franchise_count BETWEEN 2 AND 20),
+  ADD CONSTRAINT auction_rooms_currency_check CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  ADD CONSTRAINT auction_rooms_max_human_players_check CHECK (max_human_players BETWEEN 1 AND 20),
+  ADD CONSTRAINT auction_rooms_starting_purse_check CHECK (starting_purse IS NULL OR (starting_purse BETWEEN 500000 AND 50000000000));
 
 CREATE INDEX IF NOT EXISTS idx_auction_rooms_code ON public.auction_rooms (room_code);
 CREATE INDEX IF NOT EXISTS idx_auction_rooms_status ON public.auction_rooms (status, visibility);
@@ -658,21 +1241,25 @@ CREATE TABLE IF NOT EXISTS public.auction_franchises (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   auction_id UUID NOT NULL REFERENCES public.auction_rooms(id) ON DELETE CASCADE,
   franchise_code TEXT NOT NULL,
-  franchise_name TEXT NOT NULL,
-  city TEXT NOT NULL DEFAULT '',
-  accent_hex text NOT NULL DEFAULT '#1E40AF',
+  franchise_name TEXT NOT NULL CHECK (char_length(franchise_name) BETWEEN 2 AND 60),
+  city TEXT NOT NULL DEFAULT '' CHECK (char_length(city) <= 60),
+  accent_hex TEXT NOT NULL DEFAULT '#1E40AF',
   controller_type TEXT NOT NULL CHECK (controller_type IN ('human_solo', 'human_multiplayer', 'ai')),
   owner_user_id UUID REFERENCES public.user_profiles(id) ON DELETE SET NULL,
   ai_persona_id TEXT,
-  initial_purse BIGINT NOT NULL,
+  initial_purse BIGINT NOT NULL CHECK (initial_purse BETWEEN 0 AND 50000000000),
   remaining_purse BIGINT NOT NULL CHECK (remaining_purse >= 0),
   total_spent BIGINT NOT NULL DEFAULT 0 CHECK (total_spent >= 0),
   squad_count INTEGER NOT NULL DEFAULT 0,
   overseas_count INTEGER NOT NULL DEFAULT 0,
   role_counts JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (auction_id, franchise_code)
 );
+
+ALTER TABLE public.auction_franchises
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE TABLE IF NOT EXISTS public.auction_room_participants (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -759,11 +1346,47 @@ CREATE TABLE IF NOT EXISTS public.challenge_attempts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS public.auction_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  auction_id UUID NOT NULL REFERENCES public.auction_rooms(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL CHECK (event_type IN (
+    'ROOM_CREATED',
+    'AUCTION_STARTED',
+    'LOT_INTRODUCED',
+    'BID_PLACED',
+    'FINAL_CALL',
+    'PLAYER_SOLD',
+    'PLAYER_UNSOLD',
+    'ACCELERATED_ROUND',
+    'AUCTION_PAUSED',
+    'AUCTION_RESUMED',
+    'AUCTION_COMPLETED',
+    'PARTICIPANT_JOINED',
+    'PARTICIPANT_LEFT',
+    'PARTICIPANT_RECONNECTED',
+    'ADMIN_ECONOMY_UPDATED',
+    'FRANCHISE_UPDATED'
+  )),
+  message TEXT NOT NULL,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auction_events_room ON public.auction_events (auction_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS public.saved_solo_draft_configs (
   user_id UUID PRIMARY KEY REFERENCES public.user_profiles(id) ON DELETE CASCADE,
   config_json JSONB NOT NULL,
+  custom_currency TEXT CHECK (custom_currency IS NULL OR custom_currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  custom_starting_purse BIGINT CHECK (custom_starting_purse IS NULL OR (custom_starting_purse BETWEEN 500000 AND 50000000000)),
+  custom_franchise_count INTEGER CHECK (custom_franchise_count IS NULL OR (custom_franchise_count BETWEEN 2 AND 20)),
   saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.saved_solo_draft_configs
+  ADD COLUMN IF NOT EXISTS custom_currency TEXT,
+  ADD COLUMN IF NOT EXISTS custom_starting_purse BIGINT,
+  ADD COLUMN IF NOT EXISTS custom_franchise_count INTEGER;
 
 -- ============================================================================
 -- 5. PHASE 04 — AI FRANCHISE INTELLIGENCE, GAME HUB & NOTIFICATIONS
@@ -968,9 +1591,9 @@ CREATE TABLE IF NOT EXISTS public.squad_rule_configs (
   league_code TEXT PRIMARY KEY,
   league_name TEXT NOT NULL,
   season_label TEXT NOT NULL DEFAULT 'Season I',
-  currency TEXT NOT NULL DEFAULT 'USD',
-  starting_purse NUMERIC(14,2) NOT NULL DEFAULT 4500000,
-  min_reserve_per_slot NUMERIC(14,2) NOT NULL DEFAULT 150000,
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
+  starting_purse NUMERIC(16,2) NOT NULL DEFAULT 4500000,
+  min_reserve_per_slot NUMERIC(16,2) NOT NULL DEFAULT 150000,
   min_squad_size INTEGER NOT NULL DEFAULT 11,
   max_squad_size INTEGER NOT NULL DEFAULT 22,
   max_overseas INTEGER NOT NULL DEFAULT 4,
@@ -993,11 +1616,11 @@ CREATE TABLE IF NOT EXISTS public.franchise_squads (
   franchise_name TEXT NOT NULL,
   franchise_city TEXT NULL,
   franchise_emblem TEXT NOT NULL DEFAULT 'crown',
-  starting_purse NUMERIC(14,2) NOT NULL DEFAULT 4500000,
-  remaining_purse NUMERIC(14,2) NOT NULL DEFAULT 4500000,
-  total_spent NUMERIC(14,2) NOT NULL DEFAULT 0,
-  refunded_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
-  currency TEXT NOT NULL DEFAULT 'USD',
+  starting_purse NUMERIC(16,2) NOT NULL DEFAULT 4500000,
+  remaining_purse NUMERIC(16,2) NOT NULL DEFAULT 4500000,
+  total_spent NUMERIC(16,2) NOT NULL DEFAULT 0,
+  refunded_amount NUMERIC(16,2) NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (user_id, league_code, season_label)
@@ -1012,13 +1635,13 @@ CREATE TABLE IF NOT EXISTS public.franchise_player_assignments (
   season_label TEXT NOT NULL DEFAULT 'Season I',
   auction_id TEXT NOT NULL,
   auction_title TEXT NOT NULL,
-  purchase_price NUMERIC(14,2) NOT NULL CHECK (purchase_price >= 0),
-  currency TEXT NOT NULL DEFAULT 'USD',
+  purchase_price NUMERIC(16,2) NOT NULL CHECK (purchase_price >= 0),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released')),
   acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   released_at TIMESTAMPTZ NULL,
   release_reason TEXT NULL,
-  refund_amount NUMERIC(14,2) NOT NULL DEFAULT 0
+  refund_amount NUMERIC(16,2) NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_franchise_assignments_user_status
@@ -1032,9 +1655,9 @@ CREATE TABLE IF NOT EXISTS public.franchise_financial_transactions (
     transaction_type IN ('acquisition', 'release_refund', 'purse_allocation', 'retention_adjustment')
   ),
   direction TEXT NOT NULL CHECK (direction IN ('debit', 'credit')),
-  amount NUMERIC(14,2) NOT NULL CHECK (amount >= 0),
-  balance_after NUMERIC(14,2) NOT NULL CHECK (balance_after >= 0),
-  currency TEXT NOT NULL DEFAULT 'USD',
+  amount NUMERIC(16,2) NOT NULL CHECK (amount >= 0),
+  balance_after NUMERIC(16,2) NOT NULL CHECK (balance_after >= 0),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
   player_id TEXT NULL,
   player_name TEXT NULL,
   player_role TEXT NULL,
@@ -1055,9 +1678,9 @@ CREATE TABLE IF NOT EXISTS public.franchise_player_releases (
   player_name TEXT NOT NULL,
   player_role TEXT NOT NULL,
   league_code TEXT NOT NULL,
-  purchase_price NUMERIC(14,2) NOT NULL,
-  refund_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
-  currency TEXT NOT NULL DEFAULT 'USD',
+  purchase_price NUMERIC(16,2) NOT NULL,
+  refund_amount NUMERIC(16,2) NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR')),
   reason TEXT NOT NULL,
   released_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -1866,7 +2489,7 @@ BEGIN
     'players', 'player_attributes', 'player_market_profiles', 'player_form_profiles',
     'player_season_profiles', 'player_draft_batches', 'player_draft_entries',
     'official_league_seasons', 'competitive_rank_profiles', 'auction_configs',
-    'challenge_definitions', 'auction_rooms', 'auction_lots', 'challenge_attempts',
+    'challenge_definitions', 'auction_rooms', 'auction_franchises', 'auction_lots', 'challenge_attempts',
     'ai_personas', 'ai_personality_weights', 'ai_franchise_profiles',
     'ai_valuation_configs', 'ai_strategy_configs', 'ai_performance_metrics',
     'game_home_config', 'game_events', 'squad_rule_configs', 'franchise_squads',
@@ -1900,10 +2523,10 @@ BEGIN
     'players', 'player_attributes', 'player_market_profiles', 'player_form_profiles',
     'player_league_eligibility', 'player_season_profiles', 'player_draft_batches',
     'player_draft_entries', 'player_revision_history', 'player_import_jobs',
-    'player_import_errors', 'player_photos', 'official_league_seasons',
+    'player_import_errors', 'player_photos', 'player_csv_import_staging', 'official_league_seasons',
     'official_league_registrations', 'competitive_rank_profiles', 'seasonal_rank_history',
     'auction_configs', 'challenge_definitions', 'auction_rooms', 'auction_franchises',
-    'auction_room_participants', 'auction_lots', 'auction_bids', 'auction_shortlists',
+    'auction_room_participants', 'auction_lots', 'auction_bids', 'auction_events', 'auction_shortlists',
     'auction_auto_bids', 'challenge_attempts', 'saved_solo_draft_configs',
     'ai_personas', 'ai_personality_weights', 'ai_franchise_profiles',
     'ai_valuation_configs', 'ai_strategy_configs', 'ai_decision_logs',
@@ -2099,6 +2722,11 @@ CREATE POLICY "import_errors_admin_only" ON public.player_import_errors
   FOR ALL USING (public.has_admin_permission('players.manage'))
   WITH CHECK (public.has_admin_permission('players.manage'));
 
+DROP POLICY IF EXISTS "csv_staging_admin_only" ON public.player_csv_import_staging;
+CREATE POLICY "csv_staging_admin_only" ON public.player_csv_import_staging
+  FOR ALL USING (public.has_admin_permission('players.manage'))
+  WITH CHECK (public.has_admin_permission('players.manage'));
+
 DROP POLICY IF EXISTS "player_photos_public_read" ON public.player_photos;
 CREATE POLICY "player_photos_public_read" ON public.player_photos FOR SELECT USING (TRUE);
 
@@ -2168,6 +2796,9 @@ CREATE POLICY "auction_lots_view" ON public.auction_lots FOR SELECT TO authentic
 
 DROP POLICY IF EXISTS "auction_bids_view" ON public.auction_bids;
 CREATE POLICY "auction_bids_view" ON public.auction_bids FOR SELECT TO authenticated USING (TRUE);
+
+DROP POLICY IF EXISTS "auction_events_view" ON public.auction_events;
+CREATE POLICY "auction_events_view" ON public.auction_events FOR SELECT TO authenticated USING (TRUE);
 
 DROP POLICY IF EXISTS "auction_shortlists_own" ON public.auction_shortlists;
 CREATE POLICY "auction_shortlists_own" ON public.auction_shortlists
@@ -2545,7 +3176,7 @@ INSERT INTO public.squad_rule_configs (
   league_code, league_name, season_label, currency, starting_purse, min_reserve_per_slot,
   min_squad_size, max_squad_size, max_overseas
 ) VALUES
-  ('IPL', 'Indian Premier League', 'Online Season 01', 'USD', 12000000, 200000, 18, 25, 8),
+  ('IPL', 'Indian Premier League', 'Online Season 01', 'INR', 1200000000, 3000000, 18, 25, 8),
   ('WPL', 'Women''s Premier League', 'Online Season 01', 'USD', 6000000, 150000, 15, 18, 6),
   ('PSL', 'Pakistan Super League', 'Online Season 01', 'USD', 4500000, 150000, 16, 20, 6),
   ('BBL', 'Big Bash League', 'Online Season 01', 'AUD', 4500000, 150000, 16, 19, 3),
@@ -2558,13 +3189,18 @@ INSERT INTO public.squad_rule_configs (
   ('MLC', 'Major League Cricket', 'Online Season 01', 'USD', 5000000, 150000, 16, 19, 6)
 ON CONFLICT (league_code) DO NOTHING;
 
+-- Safely migrate legacy default IPL USD row -> INR ₹120 Cr without touching custom admin edits
+UPDATE public.squad_rule_configs
+SET currency = 'INR', starting_purse = 1200000000, min_reserve_per_slot = 3000000
+WHERE league_code = 'IPL' AND currency = 'USD' AND starting_purse = 12000000;
+
 -- 11 Official Online League Seasons
 INSERT INTO public.official_league_seasons (
   id, code, name, short_name, country_or_region, cricket_format, tier_label, accent_hex,
   season_code, season_label, status, is_ranked, requires_online, min_human_owners, max_franchises,
   purse_amount, currency, min_squad_size, max_squad_size, max_overseas, unavailable_reason, description
 ) VALUES
-  ('online-league-ipl-s1', 'IPL', 'Indian Premier League', 'IPL', 'India', 'T20', 'Tier 1 · Premier Global', '#1E40AF', 'IPL-S01', 'Online Season 01', 'registration_open', TRUE, TRUE, 2, 8, 12000000, 'USD', 18, 25, 8, NULL, 'Flagship international T20 auction circuit with deep marquee bidding wars and 8-overseas squad rules.'),
+  ('online-league-ipl-s1', 'IPL', 'Indian Premier League', 'IPL', 'India', 'T20', 'Tier 1 · Premier Global', '#1E40AF', 'IPL-S01', 'Online Season 01', 'registration_open', TRUE, TRUE, 2, 10, 1200000000, 'INR', 18, 25, 8, NULL, 'Flagship international T20 auction circuit with deep marquee bidding wars and 8-overseas squad rules.'),
   ('online-league-wpl-s1', 'WPL', 'Women''s Premier League', 'WPL', 'India', 'T20', 'Tier 1 · Premier T20', '#B45309', 'WPL-S01', 'Online Season 01', 'registration_open', TRUE, TRUE, 2, 5, 6000000, 'USD', 15, 18, 6, NULL, 'Tactical five-franchise sprint auction emphasizing all-round balance and high-leverage marquee slots.'),
   ('online-league-psl-s1', 'PSL', 'Pakistan Super League', 'PSL', 'Pakistan', 'T20', 'Tier 1 · Continental Pace', '#16A34A', 'PSL-S01', 'Online Season 01', 'registration_open', TRUE, TRUE, 2, 6, 4500000, 'USD', 16, 20, 6, NULL, 'Express-pace focused T20 franchise circuit with tight draft caps and competitive death-bowling demand.'),
   ('online-league-bbl-s1', 'BBL', 'Big Bash League', 'BBL', 'Australia', 'T20', 'Tier 1 · Starter & Open Circuit', '#D4AF37', 'BBL-S01', 'Online Season 01', 'registration_open', TRUE, TRUE, 2, 8, 4500000, 'AUD', 16, 19, 3, NULL, 'High-bounce Australian franchise circuit anchored by domestic depth and sharp three-overseas constraints.'),
@@ -2576,6 +3212,11 @@ INSERT INTO public.official_league_seasons (
   ('online-league-lpl-s1', 'LPL', 'Lanka Premier League', 'LPL', 'Sri Lanka', 'T20', 'Tier 2 · Island Circuit', '#1D4ED8', 'LPL-S01', 'Online Season 01', 'unavailable', TRUE, TRUE, 2, 5, 3400000, 'USD', 15, 20, 6, 'Off-season maintenance & rule calibration by league commissioners.', 'Tactical island tournament featuring gripping pitches, mystery spinners, and compact five-franchise play.'),
   ('online-league-mlc-s1', 'MLC', 'Major League Cricket', 'MLC', 'USA', 'T20', 'Tier 2 · North America', '#0F172A', 'MLC-S01', 'Online Season 01', 'registration_open', TRUE, TRUE, 2, 6, 5000000, 'USD', 16, 19, 6, NULL, 'Rapidly expanding North American T20 competition uniting international marquee picks with domestic talent.')
 ON CONFLICT (code) DO NOTHING;
+
+-- Safely migrate legacy default IPL USD/8-team row -> INR ₹120 Cr / 10 teams
+UPDATE public.official_league_seasons
+SET currency = 'INR', purse_amount = 1200000000, max_franchises = 10
+WHERE code = 'IPL' AND currency = 'USD' AND purse_amount = 12000000 AND max_franchises = 8;
 
 -- ============================================================================
 -- DONE! Run `NOTIFY pgrst, 'reload schema';` if using PostgREST/Supabase API.
