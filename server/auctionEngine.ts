@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { playerStore } from './playerStore.ts';
+import { isSupabaseConfigured, supabaseFetchAll, supabaseUpsertBatched } from './supabaseClient.ts';
 import {
   buildAuctionRules,
   computeMaxAllowedBid,
@@ -138,10 +141,210 @@ export class AuctionEngineManager {
   private completionListeners = new Set<(room: AuctionRoomState) => void>();
   private tickHandle: NodeJS.Timeout | null = null;
   private isTicking = false;
+  private persistTimers = new Map<string, NodeJS.Timeout>();
+  private lastHydratedAt = 0;
+  private hydrationPromise: Promise<void> | null = null;
+  private readonly roomsFilePath = process.env.VERCEL
+    ? path.join('/tmp', 'caa-auction-rooms.json')
+    : path.join(process.cwd(), 'data', 'auction-rooms.json');
 
   constructor() {
     this.seedInitialChallenges();
+    this.loadRoomsFromLocalFile();
     this.startEngineLoop();
+  }
+
+  private serializeRoom(room: InternalAuctionRoom): Record<string, unknown> {
+    return {
+      ...room,
+      aiNextThinkAtByFranchise: Array.from(room.aiNextThinkAtByFranchise.entries()),
+      aiWaitedLots: Array.from(room.aiWaitedLots.values()),
+      shortlistsByUser: Array.from(room.shortlistsByUser.entries()).map(([k, v]) => [k, Array.from(v.values())]),
+      autoBidsByFranchise: Array.from(room.autoBidsByFranchise.entries()),
+      aiProfilesByFranchise: Array.from(room.aiProfilesByFranchise.entries()),
+      emittedAiWithdrawLots: Array.from(room.emittedAiWithdrawLots.values()),
+    };
+  }
+
+  private deserializeRoom(raw: Record<string, unknown>): InternalAuctionRoom | null {
+    if (!raw || typeof raw.id !== 'string' || typeof raw.roomCode !== 'string') return null;
+    try {
+      const thinkEntries = Array.isArray(raw.aiNextThinkAtByFranchise)
+        ? (raw.aiNextThinkAtByFranchise as Array<[string, { at: number; delayMs: number }]>)
+        : [];
+      const waitedArr = Array.isArray(raw.aiWaitedLots) ? (raw.aiWaitedLots as string[]) : [];
+      const shortlistEntries = Array.isArray(raw.shortlistsByUser)
+        ? (raw.shortlistsByUser as Array<[string, string[]]>).map(
+            ([k, v]) => [k, new Set(Array.isArray(v) ? v : [])] as [string, Set<string>],
+          )
+        : [];
+      const autoBidEntries = Array.isArray(raw.autoBidsByFranchise)
+        ? (raw.autoBidsByFranchise as Array<[string, AutoBidConfig]>)
+        : [];
+      const aiProfileEntries = Array.isArray(raw.aiProfilesByFranchise)
+        ? (raw.aiProfilesByFranchise as Array<[string, AiFranchiseProfile]>)
+        : [];
+      const emittedArr = Array.isArray(raw.emittedAiWithdrawLots)
+        ? (raw.emittedAiWithdrawLots as string[])
+        : [];
+
+      return {
+        ...(raw as unknown as InternalAuctionRoom),
+        aiNextThinkAtByFranchise: new Map(thinkEntries),
+        aiWaitedLots: new Set(waitedArr),
+        shortlistsByUser: new Map(shortlistEntries),
+        autoBidsByFranchise: new Map(autoBidEntries),
+        aiProfilesByFranchise: new Map(aiProfileEntries),
+        emittedAiWithdrawLots: new Set(emittedArr),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private loadRoomsFromLocalFile() {
+    try {
+      if (!fs.existsSync(this.roomsFilePath)) return;
+      const text = fs.readFileSync(this.roomsFilePath, 'utf8');
+      const parsed = JSON.parse(text) as { rooms?: Record<string, unknown>[] };
+      if (!Array.isArray(parsed.rooms)) return;
+      for (const raw of parsed.rooms) {
+        const room = this.deserializeRoom(raw);
+        if (room) this.rooms.set(room.id, room);
+      }
+    } catch {
+      // ignore corrupted local snapshot
+    }
+  }
+
+  private saveRoomsToLocalFile() {
+    try {
+      const dir = path.dirname(this.roomsFilePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${this.roomsFilePath}.tmp`;
+      const payload = JSON.stringify({
+        rooms: Array.from(this.rooms.values()).map((r) => this.serializeRoom(r)),
+        savedAt: new Date().toISOString(),
+      });
+      fs.writeFileSync(tmpPath, payload, 'utf8');
+      fs.renameSync(tmpPath, this.roomsFilePath);
+    } catch {
+      // best-effort local snapshot
+    }
+  }
+
+  private toSupabaseAuctionRoomRow(room: InternalAuctionRoom): Record<string, unknown> {
+    const validCurrency = ['INR', 'USD', 'AUD', 'GBP', 'EUR', 'AED', 'ZAR', 'PKR'].includes(
+      (room.rules.currency || '').toUpperCase(),
+    )
+      ? room.rules.currency.toUpperCase()
+      : 'USD';
+    const clampedPurse =
+      typeof room.rules.startingPurse === 'number' && Number.isFinite(room.rules.startingPurse)
+        ? Math.max(500000, Math.min(50000000000, Math.round(room.rules.startingPurse)))
+        : null;
+    return {
+      id: room.id,
+      room_code: room.roomCode,
+      title: room.title || 'Auction Room',
+      mode: room.mode,
+      competition_mode: room.competitionMode,
+      online_league_season_id: null,
+      visibility: room.visibility,
+      status: room.status,
+      host_user_id: null,
+      challenge_id: null,
+      config_snapshot: this.serializeRoom(room),
+      ai_difficulty: room.aiDifficulty,
+      speed_preset: room.speedPreset,
+      pacing_preset: room.pacingPreset,
+      current_lot_index: room.currentLotIndex,
+      current_round: room.currentRound,
+      phase: room.phase,
+      timeline_stage: room.timelineStage,
+      auctioneer_call: room.auctioneerCall,
+      lot_deadline_at: room.lotDeadlineAt ? new Date(room.lotDeadlineAt).toISOString() : null,
+      lot_target_deadline_at: room.lotTargetDeadlineAt ? new Date(room.lotTargetDeadlineAt).toISOString() : null,
+      stage_deadline_at: room.stageDeadlineAt ? new Date(room.stageDeadlineAt).toISOString() : null,
+      response_deadline_at: room.responseDeadlineAt ? new Date(room.responseDeadlineAt).toISOString() : null,
+      max_human_players: Math.max(1, Math.min(20, room.maxHumanPlayers || 1)),
+      franchise_count: Math.max(2, Math.min(20, room.franchises.length || 6)),
+      currency: validCurrency,
+      starting_purse: clampedPurse,
+      allow_ai_backfill: Boolean(room.allowAiBackfill),
+      created_at: room.createdAt,
+      started_at: room.startedAt,
+      completed_at: room.completedAt,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  async ensureHydrated(force = false): Promise<void> {
+    if (!isSupabaseConfigured()) return;
+    const ttlMs = 15_000;
+    if (!force && this.lastHydratedAt > 0 && Date.now() - this.lastHydratedAt < ttlMs) {
+      return;
+    }
+    if (this.hydrationPromise) {
+      return this.hydrationPromise;
+    }
+    this.hydrationPromise = (async () => {
+      try {
+        const rows = await supabaseFetchAll<Record<string, unknown>>('auction_rooms', '*');
+        for (const row of rows) {
+          const snap = row.config_snapshot;
+          if (!snap || typeof snap !== 'object') continue;
+          const hydrated = this.deserializeRoom(snap as Record<string, unknown>);
+          if (!hydrated) continue;
+          const existing = this.rooms.get(hydrated.id);
+          if (!existing) {
+            this.rooms.set(hydrated.id, hydrated);
+          } else {
+            const existingEvents = existing.events.length;
+            const hydratedEvents = hydrated.events.length;
+            const existingUpdated = existing.events[0]?.createdAt ?? existing.createdAt;
+            const hydratedUpdated = hydrated.events[0]?.createdAt ?? hydrated.createdAt;
+            if (hydratedUpdated > existingUpdated || (hydratedUpdated === existingUpdated && hydratedEvents > existingEvents)) {
+              this.rooms.set(hydrated.id, hydrated);
+            }
+          }
+        }
+        this.lastHydratedAt = Date.now();
+      } catch (err) {
+        console.warn('[auctionEngine] Supabase hydration warning:', err instanceof Error ? err.message : err);
+      } finally {
+        this.hydrationPromise = null;
+      }
+    })();
+    return this.hydrationPromise;
+  }
+
+  async flushRoomToSupabase(roomId: string): Promise<void> {
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const pending = this.persistTimers.get(roomId);
+    if (pending) {
+      clearTimeout(pending);
+      this.persistTimers.delete(roomId);
+    }
+    this.saveRoomsToLocalFile();
+    if (!isSupabaseConfigured()) return;
+    try {
+      await supabaseUpsertBatched('auction_rooms', [this.toSupabaseAuctionRoomRow(room)], 'id', 10);
+      this.lastHydratedAt = Date.now();
+    } catch (err) {
+      console.warn('[auctionEngine] Supabase room persist warning:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  private schedulePersistRoom(roomId: string) {
+    if (this.persistTimers.has(roomId)) return;
+    const handle = setTimeout(() => {
+      this.persistTimers.delete(roomId);
+      void this.flushRoomToSupabase(roomId);
+    }, 250);
+    handle.unref?.();
+    this.persistTimers.set(roomId, handle);
   }
 
   onRoomUpdated(listener: (roomId: string) => void): () => void {
@@ -155,6 +358,7 @@ export class AuctionEngineManager {
   }
 
   private notifyRoomUpdated(roomId: string) {
+    this.schedulePersistRoom(roomId);
     for (const listener of this.roomListeners) {
       try {
         listener(roomId);
@@ -570,6 +774,8 @@ export class AuctionEngineManager {
 
     this.addEvent(room, 'ROOM_CREATED', `Solo auction room ${room.roomCode} initialized (${pacingPreset} pacing) for ${franchises[0].franchiseName}.`);
     this.rooms.set(room.id, room);
+    this.saveRoomsToLocalFile();
+    this.schedulePersistRoom(room.id);
 
     if (!input.careerContext) {
       this.saveSoloConfig(user.id, {
@@ -913,6 +1119,8 @@ export class AuctionEngineManager {
 
     this.addEvent(room, 'ROOM_CREATED', `${user.displayName} created ${room.visibility} multiplayer room ${room.roomCode} (${pacingPreset} pacing).`);
     this.rooms.set(room.id, room);
+    this.saveRoomsToLocalFile();
+    this.schedulePersistRoom(room.id);
     return this.toRoomState(room, user.id);
   }
 
@@ -3008,6 +3216,7 @@ export class AuctionEngineManager {
     };
 
     this.rooms.set(room.id, room);
+    this.saveRoomsToLocalFile();
     this.challengeAttempts.set(attempt.id, attempt);
     this.addEvent(room, 'ROOM_CREATED', `Challenge attempt started: ${challenge.name}.`);
     this.startAuction(room.id, user.id, true);
@@ -3227,6 +3436,13 @@ export class AuctionEngineManager {
   getRoomStateForUser(roomId: string, userId: string): AuctionRoomState | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;
+    if (room.status === 'in_progress') {
+      try {
+        this.tickActiveRooms();
+      } catch {
+        // non-fatal
+      }
+    }
     const isMember =
       room.hostUserId === userId ||
       room.participants.some((p) => p.userId === userId && p.state !== 'left') ||

@@ -211,6 +211,32 @@ export function AdminPlayersPage() {
     }
   };
 
+  const handlePublishAllUnlisted = async () => {
+    try {
+      const res = await apiRequest<{ updatedCount: number; persistence?: { mode: string; saved: boolean; error?: string } }>(
+        '/api/admin/players/publish-all',
+        { method: 'POST' },
+      );
+      if (res.persistence?.mode === 'supabase' && !res.persistence.saved) {
+        setNotice({
+          type: 'error',
+          message: `Published ${res.updatedCount} player(s) locally, but Supabase sync failed: ${res.persistence.error || 'Unknown error.'}`,
+        });
+      } else {
+        setNotice({
+          type: 'success',
+          message: `Published ${res.updatedCount} player(s) directly to the live auction pool.`,
+        });
+      }
+      void loadPlayers();
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof ApiError ? err.message : 'Unable to publish players.',
+      });
+    }
+  };
+
   const handleExportCsv = async () => {
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
@@ -272,12 +298,15 @@ export function AdminPlayersPage() {
         {notice && <NotificationBanner dark notice={notice} onDismiss={() => setNotice(null)} />}
 
         {/* KPI Summary Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {[
             { label: 'Total Roster', val: counts.total, tone: 'text-white' },
             { label: 'Published Live', val: counts.published, tone: 'text-[#16A34A]' },
-            { label: 'Drafts', val: counts.draft, tone: 'text-slate-200' },
-            { label: 'Pending Review', val: counts.pendingReview, tone: 'text-[#F59E0B]' },
+            {
+              label: 'Unlisted / Legacy',
+              val: counts.draft + counts.pendingReview + counts.approved + counts.rejected,
+              tone: 'text-[#F59E0B]',
+            },
             { label: 'Archived', val: counts.archived, tone: 'text-slate-400' },
           ].map((k) => (
             <EditorialCard key={k.label} dark className="p-4">
@@ -319,6 +348,17 @@ export function AdminPlayersPage() {
                 <Download className="w-4 h-4" />
                 <span>Export CSV</span>
               </button>
+              {counts.draft + counts.pendingReview + counts.approved + counts.rejected > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handlePublishAllUnlisted()}
+                  className="inline-flex items-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-display-sans font-bold text-xs px-4 py-2.5 whitespace-nowrap cursor-pointer"
+                >
+                  <span>
+                    Publish All Live ({counts.draft + counts.pendingReview + counts.approved + counts.rejected})
+                  </span>
+                </button>
+              )}
             </div>
 
             <button
@@ -760,7 +800,7 @@ export function AdminPlayersPage() {
           onClose={() => setImportOpen(false)}
           onImported={(job, persistence) => {
             setImportOpen(false);
-            const baseMsg = `Imported ${job.createdCount} draft player(s) from ${job.fileName} (${job.duplicateCount} duplicates skipped, ${job.errorCount} errors).`;
+            const baseMsg = `Published ${job.createdCount} player(s) live from ${job.fileName} (${job.duplicateCount} duplicates skipped, ${job.errorCount} errors).`;
             if (persistence?.mode === 'supabase' && persistence.saved) {
               setNotice({
                 type: 'success',

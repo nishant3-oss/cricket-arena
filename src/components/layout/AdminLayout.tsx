@@ -9,7 +9,6 @@ import {
   Clock,
   Coins,
   Database,
-  FileCheck2,
   Gavel,
   Globe2,
   KeyRound,
@@ -53,7 +52,6 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     group: 'GAME MANAGEMENT',
     items: [
       { to: '/admin/players', label: 'Player Database', icon: Database },
-      { to: '/admin/player-drafts', label: 'Player Drafts', icon: FileCheck2 },
       { to: '/admin/leagues', label: 'Leagues & Seasons', icon: Globe2 },
       { to: '/admin/franchises', label: 'Franchises & Teams', icon: Building2 },
       { to: '/admin/squad-management', label: 'Squad Compliance', icon: Users },

@@ -962,11 +962,11 @@ export function AdminCareerConfigPage() {
                       </p>
                     </div>
                     <Link
-                      to="/admin/player-drafts"
+                      to="/admin/players"
                       className="inline-flex items-center gap-1 border border-[#D4AF37]/50 text-[#D4AF37] px-3 py-1.5 font-display-sans font-semibold hover:bg-[#D4AF37]/10"
                     >
                       <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Open Player Drafts</span>
+                      <span>Open Player Database</span>
                     </Link>
                   </div>
 

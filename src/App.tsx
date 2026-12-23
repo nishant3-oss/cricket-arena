@@ -105,11 +105,6 @@ const AdminLoginPage = lazy(() =>
 const AdminPlayersPage = lazy(() =>
   import('./pages/admin/AdminPlayersPage.tsx').then((m) => ({ default: m.AdminPlayersPage })),
 );
-const AdminDraftBatchesPage = lazy(() =>
-  import('./pages/admin/AdminDraftBatchesPage.tsx').then((m) => ({
-    default: m.AdminDraftBatchesPage,
-  })),
-);
 const AdminAuctionsPage = lazy(() =>
   import('./pages/admin/AdminAuctionsPage.tsx').then((m) => ({ default: m.AdminAuctionsPage })),
 );
@@ -412,7 +407,7 @@ function AppRoutes() {
     case '/admin/players':
       return <AdminPlayersPage />;
     case '/admin/player-drafts':
-      return <AdminDraftBatchesPage />;
+      return <AdminPlayersPage />;
     case '/admin/leagues':
       return <AdminLeaguesPlaceholder />;
     case '/admin/franchises':

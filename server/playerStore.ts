@@ -717,7 +717,7 @@ class PlayerDatabaseStore {
     const attributes = normalizeAttributes(input.attributes, input.primaryRole);
     const ratings = calculatePlayerRatings(input.primaryRole, input.attributes ?? attributes, this.ratingConfig);
 
-    const status: PlayerPublicationStatus = input.publicationStatus ?? existing?.publicationStatus ?? 'draft';
+    const status: PlayerPublicationStatus = input.publicationStatus ?? existing?.publicationStatus ?? 'published';
 
     const market: PlayerMarketProfile = {
       basePriceAmount: Math.max(0, Number(input.market?.basePriceAmount ?? existing?.market.basePriceAmount ?? 200000)),
@@ -735,7 +735,7 @@ class PlayerDatabaseStore {
       playerTier: input.market?.playerTier ?? existing?.market.playerTier ?? 'Standard',
       auctionAvailable:
         status === 'published'
-          ? Boolean(input.market?.auctionAvailable ?? existing?.market.auctionAvailable ?? false)
+          ? Boolean(input.market?.auctionAvailable ?? existing?.market.auctionAvailable ?? true)
           : false,
       preferredFormats:
         input.market?.preferredFormats && input.market.preferredFormats.length > 0
@@ -1043,8 +1043,12 @@ class PlayerDatabaseStore {
         ...existing,
         fullName: copyName,
         displayName: copyDisplay,
-        publicationStatus: 'draft',
+        publicationStatus: 'published',
         isActive: true,
+        market: {
+          ...existing.market,
+          auctionAvailable: true,
+        },
         adminNotes: `Duplicated from ${existing.playerCode}. ${existing.adminNotes}`.trim(),
       },
       undefined,
@@ -1058,8 +1062,8 @@ class PlayerDatabaseStore {
       actorEmail: actor.email,
       action: 'PLAYER_DUPLICATED',
       previousStatus: null,
-      newStatus: 'draft',
-      summary: `Duplicated ${existing.playerCode} into draft ${duplicated.playerCode}.`,
+      newStatus: 'published',
+      summary: `Duplicated ${existing.playerCode} into live player ${duplicated.playerCode}.`,
     });
     return duplicated;
   }
@@ -1079,12 +1083,39 @@ class PlayerDatabaseStore {
         {
           publicationStatus: targetStatus,
           isActive: targetStatus === 'archived' ? false : true,
+          market: {
+            ...existing.market,
+            auctionAvailable: targetStatus === 'published',
+          },
         },
         actor,
       );
       if (updated) updatedCount += 1;
     }
     return updatedCount;
+  }
+
+  publishAllUnlisted(actor: AdminUser): { updatedIds: string[]; updatedCount: number } {
+    const updatedIds: string[] = [];
+    for (const [id, existing] of this.players.entries()) {
+      if (existing.publicationStatus === 'published' || existing.publicationStatus === 'archived') {
+        continue;
+      }
+      const updated = this.updatePlayer(
+        id,
+        {
+          publicationStatus: 'published',
+          isActive: true,
+          market: {
+            ...existing.market,
+            auctionAvailable: true,
+          },
+        },
+        actor,
+      );
+      if (updated) updatedIds.push(id);
+    }
+    return { updatedIds, updatedCount: updatedIds.length };
   }
 
   deletePlayer(id: string): PlayerRecord | null {
@@ -1560,7 +1591,7 @@ class PlayerDatabaseStore {
 
     for (const row of preview.rows) {
       if (row.status !== 'valid') continue;
-      // Never auto-publish imported rows; always create as draft!
+      // Directly publish every valid non-duplicate row live for auctions
       const tierMultiplier =
         row.mapped.playerTier === 'Elite'
           ? 2.2
@@ -1589,7 +1620,8 @@ class PlayerDatabaseStore {
           battingHand: row.mapped.battingHand,
           bowlingArm: row.mapped.bowlingArm,
           bowlingStyle: row.mapped.bowlingStyle,
-          publicationStatus: 'draft',
+          publicationStatus: 'published',
+          isActive: true,
           attributes: row.mapped.attributes,
           market: {
             basePriceAmount: row.mapped.basePriceAmount,
@@ -1598,7 +1630,7 @@ class PlayerDatabaseStore {
             expectedAuctionDemand,
             playerTier: row.mapped.playerTier,
             overseasClassification: row.mapped.overseasClassification,
-            auctionAvailable: false,
+            auctionAvailable: true,
           },
           form: {
             potential: row.mapped.potential,
@@ -2501,60 +2533,38 @@ class PlayerDatabaseStore {
 
     const createdPlayers: PlayerRecord[] = [];
     for (const s of sampleInputs) {
-      const rec = this.buildPlayerRecord(s, undefined, 'system@cricketauctionarena.internal');
+      const rec = this.buildPlayerRecord(
+        {
+          ...s,
+          publicationStatus: 'published',
+          isActive: true,
+          market: {
+            ...s.market,
+            auctionAvailable: true,
+          },
+        },
+        undefined,
+        'system@cricketauctionarena.internal',
+      );
       rec.isDemoSample = true;
       this.players.set(rec.id, rec);
       createdPlayers.push(rec);
     }
 
-    // Create an initial Draft Batch containing the non-published starter players
     const now = new Date().toISOString();
-    const batchId = crypto.randomUUID();
-    this.batches.set(batchId, {
-      id: batchId,
-      batchCode: 'BATCH-001',
-      batchName: 'Season I — Inaugural Prospect Intake',
-      description: 'Sample draft batch demonstrating pending review, draft, and rejection workflows.',
-      associatedLeague: 'Southern Bash Championship',
-      associatedSeason: 'Season I',
-      status: 'pending_review',
-      createdByEmail: 'system@cricketauctionarena.internal',
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    for (const p of createdPlayers) {
-      if (p.publicationStatus === 'published') continue;
-      const entryId = crypto.randomUUID();
-      this.draftEntries.set(entryId, {
-        id: entryId,
-        batchId,
-        playerId: p.id,
-        draftStatus: p.publicationStatus,
-        rejectionReason:
-          p.publicationStatus === 'rejected'
-            ? 'Wicketkeeping skill and recent domestic stats require recalibration before approval.'
-            : '',
-        adminNotes: p.adminNotes,
-        reviewedByEmail: p.publicationStatus === 'rejected' ? 'system@cricketauctionarena.internal' : null,
-        reviewedAt: p.publicationStatus === 'rejected' ? now : null,
+    if (createdPlayers.length > 0) {
+      this.revisions.push({
+        id: crypto.randomUUID(),
+        playerId: createdPlayers[0].id,
+        batchId: null,
+        actorEmail: 'system@cricketauctionarena.internal',
+        action: 'PLAYER_PUBLISHED',
+        previousStatus: null,
+        newStatus: 'published',
+        summary: `Initialized ${createdPlayers.length} published starter players ready for live auctions.`,
         createdAt: now,
-        updatedAt: now,
       });
     }
-
-    const firstPending = createdPlayers.find((p) => p.publicationStatus === 'pending_review') ?? createdPlayers[0];
-    this.revisions.push({
-      id: crypto.randomUUID(),
-      playerId: firstPending.id,
-      batchId,
-      actorEmail: 'system@cricketauctionarena.internal',
-      action: 'DRAFT_SUBMIT_REVIEW',
-      previousStatus: 'draft',
-      newStatus: 'pending_review',
-      summary: `Sample starter batch initialized with 24 published and 4 staged draft prospects.`,
-      createdAt: now,
-    });
   }
 }
 

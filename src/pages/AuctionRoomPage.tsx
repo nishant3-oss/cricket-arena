@@ -522,12 +522,46 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
   }
 
   // --------------------------------------------------------------------------
+  // 1b. CANCELLED / CLOSED ROOM VIEW
+  // --------------------------------------------------------------------------
+  if (room.summary.status === 'cancelled') {
+    return (
+      <GameLayout title={`Room Closed · ${room.summary.roomCode}`}>
+        <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
+          <EditorialCard className="p-8 space-y-4 max-w-md w-full text-center">
+            <p className="font-display-sans text-xs font-bold uppercase tracking-widest text-[#B91C1C]">
+              Room Closed
+            </p>
+            <h2 className="font-editorial text-2xl font-bold text-[#0B1B33]">
+              {room.summary.title}
+            </h2>
+            <p className="text-sm text-[#475569]">
+              This auction room ({room.summary.roomCode}) was closed after the host left the lobby.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/auctions/multiplayer')}
+              className="inline-flex items-center gap-2 bg-[#0B1B33] text-white font-display-sans font-semibold text-xs px-4 py-2.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Back to Multiplayer Lobby</span>
+            </button>
+          </EditorialCard>
+        </div>
+      </GameLayout>
+    );
+  }
+
+  // --------------------------------------------------------------------------
   // 2. MULTIPLAYER PRE-START ROOM LOBBY VIEW
   // --------------------------------------------------------------------------
   if (room.summary.status === 'lobby' && room.summary.mode === 'multiplayer') {
     const isHost = room.summary.hostUserId === player.id;
-    const allNonHostsReady = room.participants.every((p) => p.isHost || p.isReady);
-    const enoughHumans = room.summary.allowAiBackfill || room.participants.length >= 2;
+    const activeParticipants = room.participants.filter((p) => p.state !== 'left');
+    const allNonHostsReady = activeParticipants.every((p) => p.isHost || p.isReady);
+    const enoughHumans =
+      (room.summary.allowAiBackfill && room.summary.competitionMode !== 'online_ranked') ||
+      activeParticipants.length >= 2;
     const inviteLink = `${window.location.origin}/auctions/multiplayer?code=${room.summary.roomCode}`;
 
     const handleCopyInvite = () => {
@@ -539,7 +573,11 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
     };
 
     const handleLeave = async () => {
-      await leaveRoom();
+      try {
+        await leaveRoom();
+      } catch {
+        // navigate cleanly even if room was already removed
+      }
       navigate('/auctions/multiplayer');
     };
 
@@ -559,11 +597,11 @@ export function AuctionRoomPage({ auctionId }: { auctionId: string }) {
             <div className="flex items-center gap-2 text-xs font-mono text-[#475569]">
               <Radio
                 className={`w-3.5 h-3.5 ${
-                  socketStatus === 'connected' ? 'text-[#16A34A]' : 'text-[#F59E0B]'
+                  socketStatus === 'connected' ? 'text-[#16A34A]' : 'text-[#2563EB]'
                 }`}
                 aria-hidden="true"
               />
-              <span>Socket: {socketStatus}</span>
+              <span>{socketStatus === 'connected' ? 'Live Connected' : 'Live Sync Active'}</span>
             </div>
           </div>
 

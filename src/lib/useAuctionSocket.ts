@@ -22,9 +22,14 @@ export function useAuctionSocket(auctionId: string | undefined) {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
+  const hasRoomRef = useRef(false);
+  const consecutive404Ref = useRef(0);
 
   const applyRoomSnapshot = useCallback((next: AuctionRoomState) => {
+    hasRoomRef.current = true;
+    consecutive404Ref.current = 0;
     setRoom(next);
     if (next.serverTimeAt) {
       const serverMs = new Date(next.serverTimeAt).getTime();
@@ -45,7 +50,15 @@ export function useAuctionSocket(auctionId: string | undefined) {
       return res.room;
     } catch (err) {
       if (!unmountedRef.current) {
-        setError(err instanceof ApiError ? err.message : 'Unable to load auction room.');
+        const isNotFound = err instanceof ApiError && err.status === 404;
+        if (isNotFound) {
+          consecutive404Ref.current += 1;
+        }
+        // Only show a fatal room-unavailable screen if we have never loaded the room
+        // OR the server confirms 404 three times in a row. Never kick players on a transient blip.
+        if (!hasRoomRef.current || (isNotFound && consecutive404Ref.current >= 3)) {
+          setError(err instanceof ApiError ? err.message : 'Unable to load auction room.');
+        }
       }
       return null;
     } finally {
@@ -55,10 +68,22 @@ export function useAuctionSocket(auctionId: string | undefined) {
 
   useEffect(() => {
     unmountedRef.current = false;
+    hasRoomRef.current = false;
+    consecutive404Ref.current = 0;
     if (!auctionId) return;
 
     setLoading(true);
     void refreshHttp();
+
+    // Resilient HTTP polling fallback whenever WebSocket is unavailable (e.g., serverless/mobile/proxy)
+    const startPolling = () => {
+      if (pollTimerRef.current !== null || unmountedRef.current) return;
+      pollTimerRef.current = window.setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+        void refreshHttp();
+      }, 2000);
+    };
 
     const connectSocket = () => {
       if (unmountedRef.current) return;
@@ -66,7 +91,14 @@ export function useAuctionSocket(auctionId: string | undefined) {
       const url = `${protocol}//${window.location.host}/ws/auction?auctionId=${encodeURIComponent(auctionId)}`;
 
       setSocketStatus(reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting');
-      const ws = new WebSocket(url);
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        setSocketStatus('reconnecting');
+        startPolling();
+        return;
+      }
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -93,20 +125,21 @@ export function useAuctionSocket(auctionId: string | undefined) {
         if (unmountedRef.current) return;
         wsRef.current = null;
         setSocketStatus('reconnecting');
-        const delay = Math.min(5000, 600 * Math.pow(1.6, reconnectAttemptRef.current));
+        startPolling();
+        const delay = Math.min(10000, 1000 * Math.pow(1.6, Math.min(reconnectAttemptRef.current, 6)));
         reconnectAttemptRef.current += 1;
         reconnectTimerRef.current = window.setTimeout(() => {
-          void refreshHttp();
           connectSocket();
         }, delay);
       };
 
       ws.onerror = () => {
-        // close event will handle reconnect cleanly
+        // close event will handle reconnect + polling cleanly
       };
     };
 
     connectSocket();
+    startPolling();
 
     // Smooth 200ms timer tick for live lot countdowns
     const timerInterval = window.setInterval(() => {
@@ -116,8 +149,13 @@ export function useAuctionSocket(auctionId: string | undefined) {
     return () => {
       unmountedRef.current = true;
       window.clearInterval(timerInterval);
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
       }
       if (wsRef.current) {
         wsRef.current.close();

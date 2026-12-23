@@ -5,7 +5,6 @@ import { CSV_TEMPLATE_HEADERS, parseCsvText } from '../../lib/csvUtils.ts';
 import type {
   CsvImportJobRecord,
   CsvImportPreviewRow,
-  PlayerDraftBatch,
 } from '../../types/domain.ts';
 
 const TARGET_FIELDS = CSV_TEMPLATE_HEADERS;
@@ -27,8 +26,6 @@ export function AdminImportExportModal({
   const [fileName, setFileName] = useState('players_import.csv');
   const [csvText, setCsvText] = useState('');
   const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
-  const [batches, setBatches] = useState<PlayerDraftBatch[]>([]);
-  const [selectedBatchId, setSelectedBatchId] = useState<string>('');
 
   const [preview, setPreview] = useState<{
     headers: string[];
@@ -38,12 +35,6 @@ export function AdminImportExportModal({
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    apiRequest<{ batches: PlayerDraftBatch[] }>('/api/admin/draft-batches')
-      .then((res) => setBatches(res.batches.filter((b) => b.status !== 'archived')))
-      .catch(() => undefined);
-  }, []);
 
   const parsedHeaders = useMemo(() => {
     if (!csvText.trim()) return [];
@@ -135,7 +126,7 @@ export function AdminImportExportModal({
             fileName,
             csvText,
             columnMapping,
-            batchId: selectedBatchId || null,
+            batchId: null,
           },
         },
       );
@@ -176,10 +167,10 @@ export function AdminImportExportModal({
           <div className="bg-[#0B1B33] border border-[#1F3352] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-slate-300 leading-relaxed">
               <p className="font-display-sans font-semibold text-white">
-                Safe Draft-Only Ingestion Policy
+                Direct Live Publish Policy
               </p>
               <p className="mt-0.5 text-slate-400">
-                Imported players are always created as <span className="text-[#D4AF37] font-semibold">draft</span> records and never auto-published to the live game.
+                Valid non-duplicate players are <span className="text-emerald-300 font-semibold">published live immediately</span> and added to the auction pool. Duplicate players are skipped automatically.
               </p>
             </div>
             <button
@@ -225,24 +216,6 @@ export function AdminImportExportModal({
             </div>
 
             <div className="lg:col-span-5 space-y-4">
-              <div>
-                <label className="block text-xs font-display-sans font-semibold text-white mb-1.5">
-                  2. Stage into Draft Batch (Optional)
-                </label>
-                <select
-                  value={selectedBatchId}
-                  onChange={(e) => setSelectedBatchId(e.target.value)}
-                  className="w-full bg-[#0B1B33] border border-[#293852] focus:border-[#D4AF37] focus:outline-none px-3 py-2 text-xs text-white"
-                >
-                  <option value="">Standalone Drafts (No Batch)</option>
-                  {batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.batchCode} · {b.batchName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               {parsedHeaders.length > 0 && (
                 <div className="bg-[#0B1B33] border border-[#1F3352] p-3.5 space-y-2.5">
                   <p className="text-xs font-display-sans font-semibold text-[#D4AF37]">
@@ -344,7 +317,7 @@ export function AdminImportExportModal({
                         <td className="p-3">
                           {r.status === 'valid' ? (
                             <span className="inline-flex items-center gap-1 text-emerald-300 font-display-sans font-semibold">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Valid Draft
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Ready to Publish
                             </span>
                           ) : r.status === 'duplicate' ? (
                             <span className="text-amber-300">{r.duplicateReason}</span>
@@ -376,9 +349,9 @@ export function AdminImportExportModal({
             className="bg-[#D4AF37] hover:bg-[#B89122] disabled:opacity-40 text-[#0B1B33] font-display-sans font-bold text-xs px-5 py-2.5 cursor-pointer"
           >
             {committing
-              ? 'Importing Drafts...'
+              ? 'Publishing Players Live...'
               : preview
-                ? `Import ${preview.summary.valid} Valid Player(s) as Draft`
+                ? `Import & Publish ${preview.summary.valid} Valid Player(s)`
                 : 'Validate CSV to Import'}
           </button>
         </div>

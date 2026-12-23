@@ -835,7 +835,7 @@ export function createApiApp(): express.Express {
         targetType: 'player_import_job',
         targetId: result.job.id,
         severity: persistence.saved ? 'info' : 'warning',
-        summary: `Imported ${result.job.createdCount} draft players from ${result.job.fileName} (${result.job.duplicateCount} duplicates, ${result.job.errorCount} errors). Persistence: ${persistence.mode}${persistence.saved ? ' (saved)' : ' (failed)'}.`,
+        summary: `Published ${result.job.createdCount} live player(s) from ${result.job.fileName} (${result.job.duplicateCount} duplicates skipped, ${result.job.errorCount} errors). Persistence: ${persistence.mode}${persistence.saved ? ' (saved)' : ' (failed)'}.`,
         metadata: {
           createdCount: result.job.createdCount,
           duplicateCount: result.job.duplicateCount,
@@ -1037,7 +1037,7 @@ export function createApiApp(): express.Express {
         targetType: 'player',
         targetId: dup.id,
         severity: 'info',
-        summary: `Duplicated player into new draft ${dup.fullName} (${dup.playerCode}).`,
+        summary: `Duplicated player into live player ${dup.fullName} (${dup.playerCode}).`,
         metadata: { playerCode: dup.playerCode, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
       });
       res.status(201).json({ player: dup, persistence });
@@ -1068,6 +1068,31 @@ export function createApiApp(): express.Express {
         severity: status === 'published' || status === 'archived' ? 'warning' : 'info',
         summary: `Bulk transitioned ${updatedCount} player(s) to ${status}.`,
         metadata: { updatedCount, status, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
+      });
+      res.json({ updatedCount, persistence });
+    },
+  );
+
+  app.post(
+    '/api/admin/players/publish-all',
+    requireAdminAuth,
+    requireAdminPermission('players.manage'),
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
+      const { updatedIds, updatedCount } = playerStore.publishAllUnlisted(req.admin!);
+      const persistence = await playerStore.syncPlayersToSupabase(
+        updatedIds.length > 0 ? playerStore.getPlayersByIds(updatedIds) : [],
+      );
+      arenaStore.recordAudit({
+        actorAdminId: req.admin!.id,
+        actorEmail: req.admin!.email,
+        actorRole: req.admin!.roleName,
+        action: 'PLAYERS_PUBLISHED_ALL',
+        targetType: 'player',
+        targetId: null,
+        severity: 'warning',
+        summary: `Published ${updatedCount} unlisted player(s) directly to the live auction pool.`,
+        metadata: { updatedCount, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
       });
       res.json({ updatedCount, persistence });
     },
@@ -1365,6 +1390,11 @@ export function createApiApp(): express.Express {
   // --------------------------------------------------------------------------
   // PHASE 03 — AUCTION ENGINE, SOLO, MULTIPLAYER & CHALLENGES (PLAYER ROUTES)
   // --------------------------------------------------------------------------
+  app.use('/api/auctions', async (_req, _res, next) => {
+    await auctionEngine.ensureHydrated();
+    next();
+  });
+
   app.get('/api/auctions/my', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
     res.json({
       auctions: auctionEngine.listUserAuctions(req.player!.id),
@@ -1410,7 +1440,7 @@ export function createApiApp(): express.Express {
     res.json({ presets: pacingStore.listConfigs() });
   });
 
-  app.post('/api/auctions/solo', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/solo', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const body = req.body ?? {};
     const validPacing =
       body.pacingPreset === 'Quick' ||
@@ -1464,6 +1494,7 @@ export function createApiApp(): express.Express {
       arenaStore.updatePlayerProfile(req.player!.id, {
         savedCareerAuctionId: room.summary.id,
       });
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.status(201).json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });
@@ -1474,7 +1505,7 @@ export function createApiApp(): express.Express {
     res.json({ rooms: auctionEngine.listPublicMultiplayerRooms() });
   });
 
-  app.post('/api/auctions/multiplayer/rooms', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/multiplayer/rooms', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const body = req.body ?? {};
     const validPacing =
       body.pacingPreset === 'Quick' ||
@@ -1536,23 +1567,26 @@ export function createApiApp(): express.Express {
         competitionMode,
         onlineLeagueSeasonId: typeof body.onlineLeagueSeasonId === 'string' ? body.onlineLeagueSeasonId : null,
       });
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.status(201).json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });
     }
   });
 
-  app.post('/api/auctions/multiplayer/join', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/multiplayer/join', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const { roomId, roomCode } = req.body ?? {};
     if (!roomId && !roomCode) {
       res.status(400).json({ error: 'Provide a room ID or room invite code.' });
       return;
     }
     try {
+      await auctionEngine.ensureHydrated(true);
       const room = auctionEngine.joinMultiplayerRoom(req.player!, {
         roomId: typeof roomId === 'string' ? roomId : undefined,
         roomCode: typeof roomCode === 'string' ? roomCode : undefined,
       });
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1561,8 +1595,13 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.get('/api/auctions/:id', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
-    const room = auctionEngine.getRoomStateForUser(String(req.params.id), req.player!.id);
+  app.get('/api/auctions/:id', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
+    const id = String(req.params.id);
+    let room = auctionEngine.getRoomStateForUser(id, req.player!.id);
+    if (!room) {
+      await auctionEngine.ensureHydrated(true);
+      room = auctionEngine.getRoomStateForUser(id, req.player!.id);
+    }
     if (!room) {
       res.status(404).json({ error: 'Auction room not found or access denied.' });
       return;
@@ -1570,7 +1609,7 @@ export function createApiApp(): express.Express {
     res.json({ room });
   });
 
-  app.post('/api/auctions/:id/franchise', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/franchise', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const { franchiseId } = req.body ?? {};
     if (typeof franchiseId !== 'string' || !franchiseId) {
       res.status(400).json({ error: 'franchiseId is required.' });
@@ -1578,6 +1617,7 @@ export function createApiApp(): express.Express {
     }
     try {
       const room = auctionEngine.selectFranchiseSeat(String(req.params.id), req.player!.id, franchiseId);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1585,7 +1625,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/franchises', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/franchises', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const b = req.body ?? {};
     if (typeof b.franchiseName !== 'string' || b.franchiseName.trim().length < 2) {
       res.status(400).json({ error: 'Team name must be between 2 and 40 characters.' });
@@ -1597,6 +1637,7 @@ export function createApiApp(): express.Express {
         city: typeof b.city === 'string' ? b.city : undefined,
         accentHex: typeof b.accentHex === 'string' ? b.accentHex : undefined,
       });
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.status(201).json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1605,7 +1646,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.patch('/api/auctions/:id/franchises/:franchiseId', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.patch('/api/auctions/:id/franchises/:franchiseId', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const b = req.body ?? {};
     try {
       const room = auctionEngine.renameLobbyFranchise(
@@ -1618,6 +1659,7 @@ export function createApiApp(): express.Express {
           accentHex: typeof b.accentHex === 'string' ? b.accentHex : undefined,
         },
       );
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1633,19 +1675,21 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/ready', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/ready', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const { ready } = req.body ?? {};
     try {
       const room = auctionEngine.setParticipantReady(String(req.params.id), req.player!.id, Boolean(ready));
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });
     }
   });
 
-  app.patch('/api/auctions/:id/settings', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.patch('/api/auctions/:id/settings', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     try {
       const room = auctionEngine.updateLobbySettings(String(req.params.id), req.player!.id, req.body ?? {});
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1653,14 +1697,16 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/leave', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/leave', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     auctionEngine.leaveMultiplayerRoom(String(req.params.id), req.player!.id);
+    await auctionEngine.flushRoomToSupabase(String(req.params.id));
     res.json({ ok: true });
   });
 
-  app.post('/api/auctions/:id/start', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/start', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     try {
       const room = auctionEngine.startAuction(String(req.params.id), req.player!.id);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1668,7 +1714,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/bid', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/bid', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const { amount } = req.body ?? {};
     try {
       const room = auctionEngine.placeHumanBid(
@@ -1676,6 +1722,7 @@ export function createApiApp(): express.Express {
         req.player!.id,
         typeof amount === 'number' ? amount : undefined,
       );
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1683,16 +1730,17 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/pass', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/pass', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     try {
       const room = auctionEngine.passCurrentLot(String(req.params.id), req.player!.id);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });
     }
   });
 
-  app.post('/api/auctions/:id/auto-bid', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/auto-bid', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const { lotId, maxAmount } = req.body ?? {};
     if (typeof lotId !== 'string' || !lotId) {
       res.status(400).json({ error: 'lotId is required.' });
@@ -1705,13 +1753,14 @@ export function createApiApp(): express.Express {
         lotId,
         maxAmount === null || maxAmount === undefined ? null : Number(maxAmount),
       );
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });
     }
   });
 
-  app.post('/api/auctions/:id/shortlist', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/shortlist', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     const { playerId } = req.body ?? {};
     if (typeof playerId !== 'string' || !playerId) {
       res.status(400).json({ error: 'playerId is required.' });
@@ -1719,15 +1768,17 @@ export function createApiApp(): express.Express {
     }
     try {
       const room = auctionEngine.toggleShortlist(String(req.params.id), req.player!.id, playerId);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });
     }
   });
 
-  app.post('/api/auctions/:id/pause', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/pause', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     try {
       const room = auctionEngine.pauseAuction(String(req.params.id), req.player!.id);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1735,9 +1786,10 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/resume', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/resume', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     try {
       const room = auctionEngine.resumeAuction(String(req.params.id), req.player!.id);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -1745,9 +1797,10 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auctions/:id/save', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.post('/api/auctions/:id/save', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
     try {
       const room = auctionEngine.saveSoloState(String(req.params.id), req.player!.id);
+      await auctionEngine.flushRoomToSupabase(room.summary.id);
       res.json({ room });
     } catch (err) {
       res.status(400).json({ error: translateAuctionError(err) });

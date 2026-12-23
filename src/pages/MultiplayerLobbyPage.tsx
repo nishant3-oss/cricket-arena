@@ -83,6 +83,13 @@ export function MultiplayerLobbyPage() {
 
   useEffect(() => {
     void loadPublicRooms();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      apiRequest<{ rooms: AuctionRoomSummary[] }>('/api/auctions/multiplayer/rooms')
+        .then((res) => setPublicRooms(res.rooms))
+        .catch(() => undefined);
+    }, 8000);
+    return () => window.clearInterval(timer);
   }, [loadPublicRooms]);
 
   useEffect(() => {

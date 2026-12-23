@@ -149,7 +149,7 @@ export function AdminPlayerFormModal({
       reservePrice: null,
       expectedAuctionDemand: 'Moderate',
       playerTier: 'Standard',
-      auctionAvailable: false,
+      auctionAvailable: true,
       preferredFormats: ['T20'],
       overseasClassification: 'Domestic',
       contractEligibilityNote: '',
@@ -186,7 +186,7 @@ export function AdminPlayerFormModal({
   // Section 10: Publication Settings
   const [isActive, setIsActive] = useState<boolean>(player?.isActive ?? true);
   const [publicationStatus, setPublicationStatus] = useState<PlayerPublicationStatus>(
-    player?.publicationStatus ?? 'draft',
+    player?.publicationStatus ?? 'published',
   );
   const [adminNotes, setAdminNotes] = useState(player?.adminNotes ?? '');
 

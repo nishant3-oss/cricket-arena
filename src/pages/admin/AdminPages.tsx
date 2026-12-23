@@ -132,7 +132,7 @@ export function AdminDashboardPage() {
               {[
                 { label: 'Total Players', val: data.metrics.totalPlayers, to: '/admin/players' },
                 { label: 'Published Live', val: data.metrics.publishedPlayers, to: '/admin/players' },
-                { label: 'Pending Review', val: data.metrics.pendingReviewPlayers, to: '/admin/player-drafts' },
+                { label: 'Unlisted Legacy', val: data.metrics.pendingReviewPlayers + data.metrics.draftPlayers, to: '/admin/players' },
                 { label: 'Active Auctions', val: data.metrics.activeAuctions, to: '/admin/auctions' },
                 { label: 'Open Lobbies', val: data.metrics.upcomingAuctionsPreview, to: '/admin/auctions' },
                 { label: 'Completed Rooms', val: data.metrics.completedAuctions, to: '/admin/auctions' },
@@ -207,10 +207,10 @@ export function AdminDashboardPage() {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => navigate('/admin/player-drafts')}
+                  onClick={() => navigate('/admin/players')}
                   className="text-xs font-display-sans font-semibold text-[#D4AF37] hover:underline cursor-pointer"
                 >
-                  Open Draft Batches
+                  Open Player Database
                 </button>
               </div>
               <div className="divide-y divide-[#1F3352] text-xs">

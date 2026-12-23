@@ -46,10 +46,20 @@ type IncomingClientMessage =
         leagueCode?: string;
         auctionFormat?: AuctionFormat;
         speedPreset?: AuctionSpeed;
+        pacingPreset?: import('../src/types/domain.ts').AuctionPacingPreset;
+        customPacing?: {
+          targetLotSeconds?: number;
+          bidResponseSeconds?: number;
+          finalCallResponseSeconds?: number;
+          antiSnipingSeconds?: number;
+        };
         aiDifficulty?: AiDifficulty;
         allowAiBackfill?: boolean;
         maxHumanPlayers?: number;
         visibility?: RoomVisibility;
+        currency?: string;
+        customStartingPurse?: number;
+        franchisePurseOverrides?: Record<string, number>;
       };
     };
 
@@ -145,7 +155,7 @@ export function attachAuctionWebSocketServer(_httpServer: HttpServer) {
     unsubscribeEngine();
   });
 
-  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
+  wss.on('connection', async (ws: WebSocket, req: IncomingMessage) => {
     const cookies = parseCookieHeader(req.headers.cookie);
     const userId = arenaStore.resolveSession(cookies['caa_player_session'], 'player');
     if (!userId) {
@@ -169,7 +179,11 @@ export function attachAuctionWebSocketServer(_httpServer: HttpServer) {
       return;
     }
 
-    const initialState = auctionEngine.getRoomStateForUser(auctionId, user.id);
+    let initialState = auctionEngine.getRoomStateForUser(auctionId, user.id);
+    if (!initialState) {
+      await auctionEngine.ensureHydrated(true);
+      initialState = auctionEngine.getRoomStateForUser(auctionId, user.id);
+    }
     if (!initialState) {
       sendJson(ws, { type: 'auction:error', message: 'Auction room not found or access denied.' });
       ws.close(4004, 'Not found');
