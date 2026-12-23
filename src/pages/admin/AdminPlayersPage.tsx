@@ -758,12 +758,35 @@ export function AdminPlayersPage() {
       {importOpen && (
         <AdminImportExportModal
           onClose={() => setImportOpen(false)}
-          onImported={(job) => {
+          onImported={(job, persistence) => {
             setImportOpen(false);
-            setNotice({
-              type: 'success',
-              message: `Imported ${job.createdCount} draft player(s) from ${job.fileName} (${job.duplicateCount} duplicates skipped, ${job.errorCount} errors).`,
-            });
+            const baseMsg = `Imported ${job.createdCount} draft player(s) from ${job.fileName} (${job.duplicateCount} duplicates skipped, ${job.errorCount} errors).`;
+            if (persistence?.mode === 'supabase' && persistence.saved) {
+              setNotice({
+                type: 'success',
+                message: `${baseMsg} Saved to Supabase PostgreSQL.`,
+              });
+            } else if (persistence?.mode === 'supabase' && !persistence.saved) {
+              setNotice({
+                type: 'error',
+                message: `${baseMsg} Failed to save to Supabase: ${persistence.error || 'Unknown error.'}`,
+              });
+            } else if (persistence?.mode === 'local-file') {
+              setNotice({
+                type: 'warning',
+                message: `${baseMsg} Saved locally only (not in Supabase) because SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not configured on the server.`,
+              });
+            } else if (persistence && !persistence.saved) {
+              setNotice({
+                type: 'warning',
+                message: `${baseMsg} Data is only in temporary memory: ${persistence.error || 'Persistent storage is not configured.'}`,
+              });
+            } else {
+              setNotice({
+                type: 'success',
+                message: baseMsg,
+              });
+            }
             void loadPlayers();
           }}
         />

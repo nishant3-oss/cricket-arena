@@ -785,7 +785,8 @@ export function createApiApp(): express.Express {
     '/api/admin/players/import/preview',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const { csvText, columnMapping } = req.body ?? {};
       if (typeof csvText !== 'string' || csvText.trim().length === 0) {
         res.status(400).json({ error: 'CSV content is required.' });
@@ -800,12 +801,14 @@ export function createApiApp(): express.Express {
     '/api/admin/players/import/commit',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const { fileName, csvText, columnMapping, batchId } = req.body ?? {};
       if (typeof csvText !== 'string' || csvText.trim().length === 0) {
         res.status(400).json({ error: 'CSV content is required.' });
         return;
       }
+      const wasEmpty = !playerStore.hasSupabaseRows();
       const result = playerStore.commitCsvImport(
         typeof fileName === 'string' && fileName.trim() ? fileName.trim() : 'players_import.csv',
         csvText,
@@ -813,6 +816,10 @@ export function createApiApp(): express.Express {
         typeof batchId === 'string' && batchId ? batchId : null,
         req.admin!,
       );
+      const playersToSync = wasEmpty
+        ? playerStore.getAllPlayers()
+        : playerStore.getPlayersByIds(result.createdIds);
+      const persistence = await playerStore.syncPlayersToSupabase(playersToSync, result.job);
       arenaStore.recordAudit({
         actorAdminId: req.admin!.id,
         actorEmail: req.admin!.email,
@@ -820,15 +827,17 @@ export function createApiApp(): express.Express {
         action: 'PLAYERS_CSV_IMPORTED',
         targetType: 'player_import_job',
         targetId: result.job.id,
-        severity: 'info',
-        summary: `Imported ${result.job.createdCount} draft players from ${result.job.fileName} (${result.job.duplicateCount} duplicates, ${result.job.errorCount} errors).`,
+        severity: persistence.saved ? 'info' : 'warning',
+        summary: `Imported ${result.job.createdCount} draft players from ${result.job.fileName} (${result.job.duplicateCount} duplicates, ${result.job.errorCount} errors). Persistence: ${persistence.mode}${persistence.saved ? ' (saved)' : ' (failed)'}.`,
         metadata: {
           createdCount: result.job.createdCount,
           duplicateCount: result.job.duplicateCount,
           errorCount: result.job.errorCount,
+          persistenceMode: persistence.mode,
+          persistenceSaved: persistence.saved,
         },
       });
-      res.status(201).json(result);
+      res.status(201).json({ ...result, persistence });
     },
   );
 
@@ -836,7 +845,8 @@ export function createApiApp(): express.Express {
     '/api/admin/players/export',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const filters: PlayerQueryFilters = {
         search: typeof req.query.search === 'string' ? req.query.search : undefined,
         country: typeof req.query.country === 'string' ? req.query.country : undefined,
@@ -866,7 +876,8 @@ export function createApiApp(): express.Express {
     '/api/admin/players',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const result = playerStore.queryAdminPlayers({
         search: typeof req.query.search === 'string' ? req.query.search : undefined,
         country: typeof req.query.country === 'string' ? req.query.country : undefined,
@@ -888,7 +899,8 @@ export function createApiApp(): express.Express {
     '/api/admin/players/:id',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const detail = playerStore.getPlayerDetail(String(req.params.id));
       if (!detail) {
         res.status(404).json({ error: 'Player record not found.' });
@@ -902,7 +914,8 @@ export function createApiApp(): express.Express {
     '/api/admin/players',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const body = req.body ?? {};
       if (typeof body.fullName !== 'string' || body.fullName.trim().length < 2) {
         res.status(400).json({ error: 'Full name is required (at least 2 characters).' });
@@ -926,6 +939,7 @@ export function createApiApp(): express.Express {
       }
 
       try {
+        const wasEmpty = !playerStore.hasSupabaseRows();
         const created = playerStore.createPlayer(
           {
             ...body,
@@ -936,6 +950,9 @@ export function createApiApp(): express.Express {
           },
           req.admin!,
         );
+        const persistence = await playerStore.syncPlayersToSupabase(
+          wasEmpty ? playerStore.getAllPlayers() : [created],
+        );
         arenaStore.recordAudit({
           actorAdminId: req.admin!.id,
           actorEmail: req.admin!.email,
@@ -945,9 +962,9 @@ export function createApiApp(): express.Express {
           targetId: created.id,
           severity: created.publicationStatus === 'published' ? 'warning' : 'info',
           summary: `Created player ${created.fullName} (${created.playerCode}) with status ${created.publicationStatus}.`,
-          metadata: { playerCode: created.playerCode, status: created.publicationStatus, ovr: created.ratings.overallRating },
+          metadata: { playerCode: created.playerCode, status: created.publicationStatus, ovr: created.ratings.overallRating, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
         });
-        res.status(201).json({ player: created });
+        res.status(201).json({ player: created, persistence });
       } catch (err) {
         if (err instanceof Error && err.message === 'DUPLICATE_PLAYER_IDENTITY') {
           res.status(409).json({ error: 'A player with this full name, date of birth, and nationality already exists.' });
@@ -962,13 +979,15 @@ export function createApiApp(): express.Express {
     '/api/admin/players/:id',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       try {
         const updated = playerStore.updatePlayer(String(req.params.id), req.body ?? {}, req.admin!);
         if (!updated) {
           res.status(404).json({ error: 'Player record not found.' });
           return;
         }
+        const persistence = await playerStore.syncPlayersToSupabase([updated]);
         arenaStore.recordAudit({
           actorAdminId: req.admin!.id,
           actorEmail: req.admin!.email,
@@ -978,9 +997,9 @@ export function createApiApp(): express.Express {
           targetId: updated.id,
           severity: updated.publicationStatus === 'published' ? 'warning' : 'info',
           summary: `Updated player ${updated.fullName} (${updated.playerCode}) — status: ${updated.publicationStatus}, OVR: ${updated.ratings.overallRating}.`,
-          metadata: { status: updated.publicationStatus, ovr: updated.ratings.overallRating },
+          metadata: { status: updated.publicationStatus, ovr: updated.ratings.overallRating, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
         });
-        res.json({ player: updated });
+        res.json({ player: updated, persistence });
       } catch (err) {
         if (err instanceof Error && err.message === 'DUPLICATE_PLAYER_IDENTITY') {
           res.status(409).json({ error: 'Another player with this name, date of birth, and nationality already exists.' });
@@ -995,12 +1014,14 @@ export function createApiApp(): express.Express {
     '/api/admin/players/:id/duplicate',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const dup = playerStore.duplicatePlayer(String(req.params.id), req.admin!);
       if (!dup) {
         res.status(404).json({ error: 'Player record not found.' });
         return;
       }
+      const persistence = await playerStore.syncPlayersToSupabase([dup]);
       arenaStore.recordAudit({
         actorAdminId: req.admin!.id,
         actorEmail: req.admin!.email,
@@ -1010,9 +1031,9 @@ export function createApiApp(): express.Express {
         targetId: dup.id,
         severity: 'info',
         summary: `Duplicated player into new draft ${dup.fullName} (${dup.playerCode}).`,
-        metadata: { playerCode: dup.playerCode },
+        metadata: { playerCode: dup.playerCode, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
       });
-      res.status(201).json({ player: dup });
+      res.status(201).json({ player: dup, persistence });
     },
   );
 
@@ -1020,7 +1041,8 @@ export function createApiApp(): express.Express {
     '/api/admin/players/bulk-status',
     requireAdminAuth,
     requireAdminPermission('players.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const { playerIds, status } = req.body ?? {};
       const allowedStatuses: PlayerPublicationStatus[] = ['draft', 'pending_review', 'published', 'archived'];
       if (!Array.isArray(playerIds) || playerIds.length === 0 || !allowedStatuses.includes(status)) {
@@ -1028,6 +1050,7 @@ export function createApiApp(): express.Express {
         return;
       }
       const updatedCount = playerStore.bulkUpdateStatus(playerIds, status, req.admin!);
+      const persistence = await playerStore.syncPlayersToSupabase(playerStore.getPlayersByIds(playerIds));
       arenaStore.recordAudit({
         actorAdminId: req.admin!.id,
         actorEmail: req.admin!.email,
@@ -1037,9 +1060,9 @@ export function createApiApp(): express.Express {
         targetId: null,
         severity: status === 'published' || status === 'archived' ? 'warning' : 'info',
         summary: `Bulk transitioned ${updatedCount} player(s) to ${status}.`,
-        metadata: { updatedCount, status },
+        metadata: { updatedCount, status, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
       });
-      res.json({ updatedCount });
+      res.json({ updatedCount, persistence });
     },
   );
 
@@ -1047,12 +1070,14 @@ export function createApiApp(): express.Express {
     '/api/admin/players/:id',
     requireAdminAuth,
     requireAdminPermission('roles.manage'),
-    (req: AuthedAdminRequest, res) => {
+    async (req: AuthedAdminRequest, res) => {
+      await playerStore.ensureHydrated();
       const deleted = playerStore.deletePlayer(String(req.params.id));
       if (!deleted) {
         res.status(404).json({ error: 'Player record not found.' });
         return;
       }
+      const persistence = await playerStore.deletePlayerFromSupabase(deleted.id);
       arenaStore.recordAudit({
         actorAdminId: req.admin!.id,
         actorEmail: req.admin!.email,
@@ -1062,9 +1087,9 @@ export function createApiApp(): express.Express {
         targetId: deleted.id,
         severity: 'critical',
         summary: `Permanently deleted player ${deleted.fullName} (${deleted.playerCode}).`,
-        metadata: { playerCode: deleted.playerCode },
+        metadata: { playerCode: deleted.playerCode, persistenceMode: persistence.mode, persistenceSaved: persistence.saved },
       });
-      res.json({ ok: true });
+      res.json({ ok: true, persistence });
     },
   );
 
@@ -1299,7 +1324,8 @@ export function createApiApp(): express.Express {
   // --------------------------------------------------------------------------
   // PHASE 02 — MAIN GAME PLAYER DISCOVERY (PUBLISHED & ACTIVE ONLY)
   // --------------------------------------------------------------------------
-  app.get('/api/players', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.get('/api/players', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
+    await playerStore.ensureHydrated();
     const category =
       req.query.category === 'featured' ||
       req.query.category === 'top_rated' ||
@@ -1319,7 +1345,8 @@ export function createApiApp(): express.Express {
     res.json(result);
   });
 
-  app.get('/api/players/:id', requirePlayerAuth, (req: AuthedPlayerRequest, res) => {
+  app.get('/api/players/:id', requirePlayerAuth, async (req: AuthedPlayerRequest, res) => {
+    await playerStore.ensureHydrated();
     const profile = playerStore.getPublicPlayerById(String(req.params.id));
     if (!profile) {
       res.status(404).json({ error: 'Player profile not found or not published.' });

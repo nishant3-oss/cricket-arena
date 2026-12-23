@@ -10,12 +10,19 @@ import type {
 
 const TARGET_FIELDS = CSV_TEMPLATE_HEADERS;
 
+export interface ImportPersistenceResult {
+  mode: 'supabase' | 'local-file' | 'memory';
+  saved: boolean;
+  count: number;
+  error?: string;
+}
+
 export function AdminImportExportModal({
   onClose,
   onImported,
 }: {
   onClose: () => void;
-  onImported: (job: CsvImportJobRecord) => void;
+  onImported: (job: CsvImportJobRecord, persistence?: ImportPersistenceResult) => void;
 }) {
   const [fileName, setFileName] = useState('players_import.csv');
   const [csvText, setCsvText] = useState('');
@@ -116,7 +123,11 @@ export function AdminImportExportModal({
     setErrorMsg(null);
     setCommitting(true);
     try {
-      const res = await apiRequest<{ job: CsvImportJobRecord; createdIds: string[] }>(
+      const res = await apiRequest<{
+        job: CsvImportJobRecord;
+        createdIds: string[];
+        persistence?: ImportPersistenceResult;
+      }>(
         '/api/admin/players/import/commit',
         {
           method: 'POST',
@@ -128,7 +139,7 @@ export function AdminImportExportModal({
           },
         },
       );
-      onImported(res.job);
+      onImported(res.job, res.persistence);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to import players.');
     } finally {
