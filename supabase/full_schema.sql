@@ -529,6 +529,67 @@ CREATE TABLE IF NOT EXISTS public.player_csv_import_staging (
   processed_at TIMESTAMPTZ
 );
 
+-- Upgrade pre-existing player_csv_import_staging tables safely without dropping uploaded rows
+ALTER TABLE public.player_csv_import_staging
+  ADD COLUMN IF NOT EXISTS full_name TEXT,
+  ADD COLUMN IF NOT EXISTS display_name TEXT,
+  ADD COLUMN IF NOT EXISTS date_of_birth TEXT,
+  ADD COLUMN IF NOT EXISTS nationality TEXT,
+  ADD COLUMN IF NOT EXISTS country_of_origin TEXT,
+  ADD COLUMN IF NOT EXISTS primary_role TEXT,
+  ADD COLUMN IF NOT EXISTS secondary_role TEXT,
+  ADD COLUMN IF NOT EXISTS batting_hand TEXT,
+  ADD COLUMN IF NOT EXISTS bowling_arm TEXT,
+  ADD COLUMN IF NOT EXISTS bowling_style TEXT,
+  ADD COLUMN IF NOT EXISTS base_price_amount TEXT,
+  ADD COLUMN IF NOT EXISTS base_price_currency TEXT,
+  ADD COLUMN IF NOT EXISTS player_tier TEXT,
+  ADD COLUMN IF NOT EXISTS overseas_classification TEXT,
+  ADD COLUMN IF NOT EXISTS potential TEXT,
+  ADD COLUMN IF NOT EXISTS current_form TEXT,
+  ADD COLUMN IF NOT EXISTS batting_skill TEXT,
+  ADD COLUMN IF NOT EXISTS power_hitting TEXT,
+  ADD COLUMN IF NOT EXISTS batting_consistency TEXT,
+  ADD COLUMN IF NOT EXISTS timing TEXT,
+  ADD COLUMN IF NOT EXISTS against_pace TEXT,
+  ADD COLUMN IF NOT EXISTS against_spin TEXT,
+  ADD COLUMN IF NOT EXISTS finishing_ability TEXT,
+  ADD COLUMN IF NOT EXISTS bowling_skill TEXT,
+  ADD COLUMN IF NOT EXISTS pace_or_spin_quality TEXT,
+  ADD COLUMN IF NOT EXISTS bowling_accuracy TEXT,
+  ADD COLUMN IF NOT EXISTS variations TEXT,
+  ADD COLUMN IF NOT EXISTS economy_control TEXT,
+  ADD COLUMN IF NOT EXISTS wicket_taking_ability TEXT,
+  ADD COLUMN IF NOT EXISTS fielding_skill TEXT,
+  ADD COLUMN IF NOT EXISTS catching TEXT,
+  ADD COLUMN IF NOT EXISTS wicketkeeping_skill TEXT,
+  ADD COLUMN IF NOT EXISTS fitness TEXT,
+  ADD COLUMN IF NOT EXISTS stamina TEXT,
+  ADD COLUMN IF NOT EXISTS experience TEXT,
+  ADD COLUMN IF NOT EXISTS pressure_handling TEXT,
+  ADD COLUMN IF NOT EXISTS staging_id UUID DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS import_status TEXT NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS error_message TEXT,
+  ADD COLUMN IF NOT EXISTS imported_player_id UUID REFERENCES public.players(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS batch_id UUID REFERENCES public.player_draft_batches(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS processed_at TIMESTAMPTZ;
+
+UPDATE public.player_csv_import_staging
+SET staging_id = gen_random_uuid()
+WHERE staging_id IS NULL;
+
+UPDATE public.player_csv_import_staging
+SET import_status = 'pending'
+WHERE import_status IS NULL OR import_status NOT IN ('pending', 'imported', 'duplicate', 'error');
+
+ALTER TABLE public.player_csv_import_staging
+  DROP CONSTRAINT IF EXISTS player_csv_import_staging_import_status_check;
+ALTER TABLE public.player_csv_import_staging
+  ADD CONSTRAINT player_csv_import_staging_import_status_check
+  CHECK (import_status IN ('pending', 'imported', 'duplicate', 'error'));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_csv_staging_staging_id ON public.player_csv_import_staging (staging_id);
 CREATE INDEX IF NOT EXISTS idx_csv_staging_status ON public.player_csv_import_staging (import_status, uploaded_at);
 
 CREATE OR REPLACE FUNCTION public.ingest_player_csv_staging(
@@ -670,10 +731,10 @@ BEGIN
 
       v_display_name := LEFT(COALESCE(NULLIF(TRIM(COALESCE(v_row.display_name, '')), ''), v_full_name), 80);
 
-      IF TRIM(COALESCE(v_row.date_of_birth, '')) !~ '^\d{4}-\d{2}-\d{2}$' THEN
-        RAISE EXCEPTION 'date_of_birth must be YYYY-MM-DD (got "%")', COALESCE(v_row.date_of_birth, '');
+      IF TRIM(COALESCE(v_row.date_of_birth::TEXT, '')) !~ '^\d{4}-\d{2}-\d{2}$' THEN
+        RAISE EXCEPTION 'date_of_birth must be YYYY-MM-DD (got "%")', COALESCE(v_row.date_of_birth::TEXT, '');
       END IF;
-      v_dob := TRIM(v_row.date_of_birth)::DATE;
+      v_dob := TRIM(v_row.date_of_birth::TEXT)::DATE;
 
       v_nationality := TRIM(COALESCE(v_row.nationality, ''));
       IF v_nationality = '' THEN
@@ -738,9 +799,9 @@ BEGIN
         ELSE 'Right-arm'
       END;
 
-      v_base_price := COALESCE(NULLIF(TRIM(COALESCE(v_row.base_price_amount, '')), '')::NUMERIC(16, 2), 200000);
+      v_base_price := COALESCE(NULLIF(TRIM(COALESCE(v_row.base_price_amount::TEXT, '')), '')::NUMERIC(16, 2), 200000);
       IF v_base_price < 0 OR v_base_price > 50000000000 THEN
-        RAISE EXCEPTION 'Invalid base_price_amount "%"', v_row.base_price_amount;
+        RAISE EXCEPTION 'Invalid base_price_amount "%"', v_row.base_price_amount::TEXT;
       END IF;
 
       v_currency := UPPER(COALESCE(NULLIF(TRIM(COALESCE(v_row.base_price_currency, '')), ''), 'USD'));
@@ -767,29 +828,29 @@ BEGIN
         ELSE 'Domestic'
       END;
 
-      -- Clamp integer stats to 0..100 safely
-      v_potential := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.potential, '')), '')::NUMERIC, 72))::INTEGER));
-      v_current_form := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.current_form, '')), '')::NUMERIC, 65))::INTEGER));
-      v_batting_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.batting_skill, '')), '')::NUMERIC, 60))::INTEGER));
-      v_power_hitting := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.power_hitting, '')), '')::NUMERIC, 58))::INTEGER));
-      v_batting_consistency := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.batting_consistency, '')), '')::NUMERIC, 60))::INTEGER));
-      v_timing := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.timing, '')), '')::NUMERIC, 60))::INTEGER));
-      v_against_pace := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.against_pace, '')), '')::NUMERIC, 58))::INTEGER));
-      v_against_spin := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.against_spin, '')), '')::NUMERIC, 58))::INTEGER));
-      v_finishing_ability := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.finishing_ability, '')), '')::NUMERIC, 56))::INTEGER));
-      v_bowling_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_skill, '')), '')::NUMERIC, 45))::INTEGER));
-      v_pace_or_spin_quality := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.pace_or_spin_quality, '')), '')::NUMERIC, 45))::INTEGER));
-      v_bowling_accuracy := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_accuracy, '')), '')::NUMERIC, 45))::INTEGER));
-      v_variations := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.variations, '')), '')::NUMERIC, 45))::INTEGER));
-      v_economy_control := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.economy_control, '')), '')::NUMERIC, 45))::INTEGER));
-      v_wicket_taking := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.wicket_taking_ability, '')), '')::NUMERIC, 45))::INTEGER));
-      v_fielding_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.fielding_skill, '')), '')::NUMERIC, 64))::INTEGER));
-      v_catching := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.catching, '')), '')::NUMERIC, 64))::INTEGER));
-      v_wk_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.wicketkeeping_skill, '')), '')::NUMERIC, 15))::INTEGER));
-      v_fitness := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.fitness, '')), '')::NUMERIC, 70))::INTEGER));
-      v_stamina := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.stamina, '')), '')::NUMERIC, 70))::INTEGER));
-      v_experience := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.experience, '')), '')::NUMERIC, 55))::INTEGER));
-      v_pressure := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.pressure_handling, '')), '')::NUMERIC, 60))::INTEGER));
+      -- Clamp integer stats to 0..100 safely (cast ::TEXT in case an older staging table used INTEGER/NUMERIC)
+      v_potential := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.potential::TEXT, '')), '')::NUMERIC, 72))::INTEGER));
+      v_current_form := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.current_form::TEXT, '')), '')::NUMERIC, 65))::INTEGER));
+      v_batting_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.batting_skill::TEXT, '')), '')::NUMERIC, 60))::INTEGER));
+      v_power_hitting := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.power_hitting::TEXT, '')), '')::NUMERIC, 58))::INTEGER));
+      v_batting_consistency := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.batting_consistency::TEXT, '')), '')::NUMERIC, 60))::INTEGER));
+      v_timing := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.timing::TEXT, '')), '')::NUMERIC, 60))::INTEGER));
+      v_against_pace := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.against_pace::TEXT, '')), '')::NUMERIC, 58))::INTEGER));
+      v_against_spin := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.against_spin::TEXT, '')), '')::NUMERIC, 58))::INTEGER));
+      v_finishing_ability := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.finishing_ability::TEXT, '')), '')::NUMERIC, 56))::INTEGER));
+      v_bowling_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_skill::TEXT, '')), '')::NUMERIC, 45))::INTEGER));
+      v_pace_or_spin_quality := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.pace_or_spin_quality::TEXT, '')), '')::NUMERIC, 45))::INTEGER));
+      v_bowling_accuracy := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.bowling_accuracy::TEXT, '')), '')::NUMERIC, 45))::INTEGER));
+      v_variations := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.variations::TEXT, '')), '')::NUMERIC, 45))::INTEGER));
+      v_economy_control := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.economy_control::TEXT, '')), '')::NUMERIC, 45))::INTEGER));
+      v_wicket_taking := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.wicket_taking_ability::TEXT, '')), '')::NUMERIC, 45))::INTEGER));
+      v_fielding_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.fielding_skill::TEXT, '')), '')::NUMERIC, 64))::INTEGER));
+      v_catching := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.catching::TEXT, '')), '')::NUMERIC, 64))::INTEGER));
+      v_wk_skill := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.wicketkeeping_skill::TEXT, '')), '')::NUMERIC, 15))::INTEGER));
+      v_fitness := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.fitness::TEXT, '')), '')::NUMERIC, 70))::INTEGER));
+      v_stamina := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.stamina::TEXT, '')), '')::NUMERIC, 70))::INTEGER));
+      v_experience := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.experience::TEXT, '')), '')::NUMERIC, 55))::INTEGER));
+      v_pressure := LEAST(100, GREATEST(0, ROUND(COALESCE(NULLIF(TRIM(COALESCE(v_row.pressure_handling::TEXT, '')), '')::NUMERIC, 60))::INTEGER));
 
       -- Role defaults for attributes not present in 36-column CSV
       v_swing := CASE WHEN v_primary_role IN ('Fast Bowler', 'Bowling All-rounder') THEN 64 ELSE 18 END;
@@ -1371,6 +1432,32 @@ CREATE TABLE IF NOT EXISTS public.auction_events (
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.auction_events
+  ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.auction_events
+  DROP CONSTRAINT IF EXISTS auction_events_event_type_check;
+ALTER TABLE public.auction_events
+  ADD CONSTRAINT auction_events_event_type_check CHECK (event_type IN (
+    'ROOM_CREATED',
+    'AUCTION_STARTED',
+    'LOT_INTRODUCED',
+    'BID_PLACED',
+    'FINAL_CALL',
+    'PLAYER_SOLD',
+    'PLAYER_UNSOLD',
+    'ACCELERATED_ROUND',
+    'AUCTION_PAUSED',
+    'AUCTION_RESUMED',
+    'AUCTION_COMPLETED',
+    'PARTICIPANT_JOINED',
+    'PARTICIPANT_LEFT',
+    'PARTICIPANT_RECONNECTED',
+    'ADMIN_ECONOMY_UPDATED',
+    'FRANCHISE_UPDATED'
+  ));
 
 CREATE INDEX IF NOT EXISTS idx_auction_events_room ON public.auction_events (auction_id, created_at DESC);
 
